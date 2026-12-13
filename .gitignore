@@ -1,0 +1,18 @@
+# Virtual environment (each person creates their own)
+.venv/
+venv/
+
+# The SQLite database contains locally entered data - never commit it.
+database/*.db
+database/*.db-journal
+
+# Python cache files
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Secrets and editor/OS clutter
+.env
+.DS_Store
+.vscode/
+.idea/
