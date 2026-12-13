@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, status_badge %}
+
+{% block title %}Claim submitted{% endblock %}
+
+{% block content %}
+<section class="card confirmation">
+  <div class="confirmation__icon">{{ icon("check", 32) }}</div>
+  <h1 class="confirmation__title">Demo claim submitted</h1>
+  <p class="confirmation__lead">Keep this reference to track the claim's progress.</p>
+
+  <div class="reference-box">
+    <p class="reference-box__label">Your claim reference</p>
+    <p class="reference-box__value mono" id="claim-reference">{{ claim.reference }}</p>
+    <button class="btn btn--ghost btn--small" type="button" data-copy-target="claim-reference">Copy reference</button>
+  </div>
+
+  <dl class="detail-list detail-list--inline">
+    <div><dt>Submitted</dt><dd>{{ claim.submitted_at | timestamp }}</dd></div>
+    <div><dt>Current status</dt><dd>{{ status_badge(claim.status) }}</dd></div>
+  </dl>
+
+  <div class="summary-box">
+    <h2 class="summary-box__title">{{ icon("file-text") }} Claim summary</h2>
+    <p>{{ summary }}</p>
+  </div>
+
+  <div class="confirmation__actions">
+    <a class="btn btn--primary" href="{{ url_for('claim_detail', reference=claim.reference) }}">View claim {{ icon("arrow-right") }}</a>
+    <a class="btn btn--secondary" href="{{ url_for('track_claim', reference=claim.reference) }}">{{ icon("search") }} Track progress</a>
+    <a class="btn btn--ghost" href="{{ url_for('dashboard') }}">Back to dashboard</a>
+  </div>
+
+  <p class="simulated-note">{{ icon("info", 14) }} This is a demonstration. No insurer has received this report, and no decision will be made about it.</p>
+</section>
+{% endblock %}

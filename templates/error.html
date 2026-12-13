@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block content %}
+<section class="card empty-state">
+  <div class="empty-state__icon empty-state__icon--error">{{ icon("alert", 28) }}</div>
+  <p class="eyebrow">Error {{ code }}</p>
+  <h1>{{ title }}</h1>
+  <p>{{ message }}</p>
+  <div class="empty-state__actions">
+    <a class="btn btn--primary" href="{{ url_for('dashboard') }}">Go to dashboard</a>
+    <a class="btn btn--secondary" href="{{ url_for('track_claim') }}">{{ icon("search") }} Track a claim</a>
+  </div>
+</section>
+{% endblock %}

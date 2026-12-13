@@ -1,0 +1,96 @@
+{#
+  base.html - The shared page layout. Every other page "extends" this file and
+  fills in the {% block %} sections. That way the navigation, header and footer
+  are written ONCE instead of being copied into every page.
+#}
+{% from "_macros.html" import icon %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Dashboard{% endblock %} · ClaimFlow</title>
+  <meta name="description" content="ClaimFlow - a portfolio demonstration of a motor insurance claims tracking tool.">
+  <link rel="icon" href="{{ url_for('static', filename='img/favicon.svg') }}" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  {# The navigation items in one list, so adding a page means adding one line. #}
+  {% set nav_items = [
+    ("dashboard", "Dashboard", "dashboard"),
+    ("new_claim", "Report a claim", "file-plus"),
+    ("claims_list", "All claims", "list"),
+    ("track_claim", "Track a claim", "search"),
+    ("admin_dashboard", "Demo admin", "shield"),
+  ] %}
+
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <a class="brand" href="{{ url_for('dashboard') }}">
+        <img class="brand__logo" src="{{ url_for('static', filename='img/favicon.svg') }}" alt="" width="32" height="32">
+        <span class="brand__name">ClaimFlow</span>
+      </a>
+
+      <nav class="nav" aria-label="Main navigation">
+        {% for endpoint, label, icon_name in nav_items %}
+          <a class="nav__link {% if request.endpoint == endpoint %}nav__link--active{% endif %}"
+             href="{{ url_for(endpoint) }}"
+             {% if request.endpoint == endpoint %}aria-current="page"{% endif %}>
+            {{ icon(icon_name) }}<span>{{ label }}</span>
+          </a>
+        {% endfor %}
+      </nav>
+
+      <div class="sidebar__footer">
+        <p><strong>Portfolio prototype.</strong> All data is fictional and stored locally on this computer.</p>
+      </div>
+    </aside>
+
+    <div class="main-column">
+      <header class="topbar">
+        <button class="menu-toggle" type="button" aria-controls="sidebar" aria-expanded="false" data-menu-toggle>
+          {{ icon("menu", 20) }}<span class="visually-hidden">Open navigation</span>
+        </button>
+        <a class="brand brand--compact" href="{{ url_for('dashboard') }}">
+          <img class="brand__logo" src="{{ url_for('static', filename='img/favicon.svg') }}" alt="" width="28" height="28">
+          <span class="brand__name">ClaimFlow</span>
+        </a>
+      </header>
+
+      <div class="demo-banner" role="note">
+        {{ icon("info", 16) }}
+        <span><strong>Demonstration only.</strong> ClaimFlow is not a real insurance service. It does not approve, reject or assess real claims.</span>
+      </div>
+
+      <main class="main" id="main-content">
+        {# Flash messages: one-time success/error notes set by the Python code. #}
+        {% with messages = get_flashed_messages(with_categories=true) %}
+          {% if messages %}
+            <div class="flash-stack">
+              {% for category, message in messages %}
+                <div class="flash flash--{{ category }}" role="{{ 'alert' if category == 'error' else 'status' }}">
+                  {{ icon("check" if category == "success" else "alert", 18) }}
+                  <p>{{ message }}</p>
+                  <button class="flash__close" type="button" data-dismiss-flash aria-label="Dismiss message">{{ icon("x", 16) }}</button>
+                </div>
+              {% endfor %}
+            </div>
+          {% endif %}
+        {% endwith %}
+
+        {% block content %}{% endblock %}
+      </main>
+
+      <footer class="footer">
+        <p>ClaimFlow · An educational portfolio project built with Flask and SQLite. No real claims, policies or insurer affiliations.</p>
+      </footer>
+    </div>
+  </div>
+  <div class="sidebar-backdrop" data-menu-backdrop hidden></div>
+
+  <script src="{{ url_for('static', filename='js/main.js') }}" defer></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

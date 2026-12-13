@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, status_badge, demo_badge, timeline as render_timeline %}
+
+{% block title %}Claim {{ claim.reference }}{% endblock %}
+
+{% block content %}
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="{{ url_for('claims_list') }}">All claims</a> <span aria-hidden="true">/</span> <span>{{ claim.reference }}</span>
+</nav>
+
+<div class="page-header">
+  <div>
+    <p class="eyebrow">Claim reference</p>
+    <h1 class="page-title mono">{{ claim.reference }} {{ demo_badge(claim) }}</h1>
+    <p class="page-subtitle">Submitted {{ claim.submitted_at | timestamp }} · Last updated {{ claim.updated_at | timestamp }}</p>
+  </div>
+  <div class="page-actions">{{ status_badge(claim.status) }}</div>
+</div>
+
+<div class="grid-2 grid-2--wide-left">
+  <div class="stack">
+    <section class="card">
+      <div class="card__header"><h2 class="card__title">{{ icon("file-text") }} Claim summary</h2></div>
+      <div class="card__body"><p class="summary-text">{{ summary }}</p></div>
+    </section>
+
+    <section class="card">
+      <div class="card__header"><h2 class="card__title">{{ icon("map-pin") }} Incident details</h2></div>
+      <div class="card__body">
+        <dl class="detail-list">
+          <div><dt>Type</dt><dd>{{ INCIDENT_TYPES[claim.incident_type] }}</dd></div>
+          <div><dt>Date</dt><dd>{{ claim.incident_date | nice_date }}</dd></div>
+          <div><dt>Approximate time</dt><dd>{{ claim.incident_time }}</dd></div>
+          <div><dt>Location</dt><dd>{{ claim.incident_location }}</dd></div>
+          <div class="detail-list__full"><dt>Description</dt><dd class="preserve-lines">{{ claim.description }}</dd></div>
+          <div><dt>Another vehicle involved</dt><dd>{{ claim.other_vehicle_involved | yes_no }}</dd></div>
+          <div><dt>Anyone injured</dt><dd>{{ claim.anyone_injured | yes_no }}</dd></div>
+          <div><dt>Documentation available</dt><dd>{{ claim.documents_available | yes_no }}</dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card__header"><h2 class="card__title">{{ icon("car") }} Vehicle details</h2></div>
+      <div class="card__body">
+        <dl class="detail-list">
+          <div><dt>Make</dt><dd>{{ claim.vehicle_make }}</dd></div>
+          <div><dt>Model</dt><dd>{{ claim.vehicle_model }}</dd></div>
+          <div><dt>Registration</dt><dd class="mono">{{ claim.vehicle_registration }}</dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card__header"><h2 class="card__title">{{ icon("user") }} Customer</h2></div>
+      <div class="card__body">
+        {# Personal details are partly hidden ("masked") on this page. #}
+        <dl class="detail-list">
+          <div><dt>Name</dt><dd>{{ claim.full_name | mask_name }}</dd></div>
+          <div><dt>Email</dt><dd>{{ claim.email | mask_email }}</dd></div>
+        </dl>
+        <p class="muted small">Contact details are partly hidden on this page and are only stored in the local database.</p>
+      </div>
+    </section>
+  </div>
+
+  <div class="stack">
+    <section class="card">
+      <div class="card__header"><h2 class="card__title">{{ icon("clock") }} Progress</h2></div>
+      <div class="card__body">{{ render_timeline(timeline) }}</div>
+    </section>
+
+    <section class="card">
+      <div class="card__header"><h2 class="card__title">{{ icon("list") }} Activity log</h2></div>
+      <ul class="activity">
+        {% for event in history | reverse %}
+          <li class="activity__item">
+            {{ status_badge(event.status) }}
+            <p class="activity__note">{{ event.note }}</p>
+            <p class="activity__date">{{ event.changed_at | timestamp }}</p>
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+  </div>
+</div>
+{% endblock %}

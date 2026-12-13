@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, status_badge, demo_badge %}
+
+{% block title %}Demo admin{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <p class="eyebrow eyebrow--warning">Demonstration administrator</p>
+    <h1 class="page-title">Simulated claims workflow</h1>
+    <p class="page-subtitle">Move claims between demo statuses to see the dashboard and tracking timeline update.</p>
+  </div>
+</div>
+
+<section class="card notice notice--warning" role="note">
+  {{ icon("shield", 20) }}
+  <div>
+    <p class="notice__title">This page is a simulation</p>
+    <p>Changing a status here does not represent a real insurer decision. In a real system this page would require a secure staff login, permissions and an audit trail. This prototype deliberately has no login.</p>
+  </div>
+</section>
+
+<section class="card">
+  <div class="card__header card__header--split">
+    <h2 class="card__title">{{ icon("list") }} Claims ({{ claims | length }})</h2>
+    <form method="get" action="{{ url_for('admin_dashboard') }}" class="inline-form">
+      <label class="visually-hidden" for="admin-status-filter">Filter by status</label>
+      <select id="admin-status-filter" name="status" data-auto-submit>
+        <option value="">All statuses ({{ counts.total }})</option>
+        {% for step in STATUS_STEPS %}
+          <option value="{{ step.key }}" {% if selected_status == step.key %}selected{% endif %}>{{ step.label }} ({{ counts[step.key] }})</option>
+        {% endfor %}
+      </select>
+      <noscript><button class="btn btn--secondary btn--small" type="submit">Filter</button></noscript>
+    </form>
+  </div>
+
+  {% if claims %}
+    <div class="table-wrap">
+      <table class="table">
+        <thead>
+          <tr>
+            <th scope="col">Reference</th>
+            <th scope="col">Customer</th>
+            <th scope="col">Incident</th>
+            <th scope="col">Status (simulated)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for claim in claims %}
+            <tr>
+              <td data-label="Reference">
+                <a class="mono table__link" href="{{ url_for('claim_detail', reference=claim.reference) }}">{{ claim.reference }}</a>
+                {{ demo_badge(claim) }}
+              </td>
+              <td data-label="Customer">{{ claim.full_name }}<br><span class="muted small">{{ claim.email }}</span></td>
+              <td data-label="Incident">{{ INCIDENT_TYPES[claim.incident_type] }}<br><span class="muted small">{{ claim.incident_date | nice_date }}</span></td>
+              <td data-label="Status">
+                <div class="status-cell">
+                {{ status_badge(claim.status) }}
+                <form class="status-form" method="post" action="{{ url_for('admin_update_status', reference=claim.reference) }}">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <label class="visually-hidden" for="status-{{ claim.reference }}">New status for {{ claim.reference }}</label>
+                  <select id="status-{{ claim.reference }}" name="status">
+                    {% for step in STATUS_STEPS %}
+                      <option value="{{ step.key }}" {% if claim.status == step.key %}selected{% endif %}>{{ step.label }}</option>
+                    {% endfor %}
+                  </select>
+                  <button class="btn btn--secondary btn--small" type="submit">Update</button>
+                </form>
+                </div>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="empty-state empty-state--inline">
+      <div class="empty-state__icon">{{ icon("inbox", 28) }}</div>
+      <h2>No claims to show</h2>
+      <p>{% if selected_status %}No claims have the status “{{ STATUS_LABELS[selected_status] }}”.{% else %}The database is empty. Restore the demo dataset below.{% endif %}</p>
+    </div>
+  {% endif %}
+</section>
+
+<section class="card">
+  <div class="card__header"><h2 class="card__title">{{ icon("refresh") }} Demo data</h2></div>
+  <div class="card__body admin-actions">
+    <div class="admin-actions__item">
+      <div>
+        <p class="admin-actions__title">Reset demo data</p>
+        <p class="muted small">Deletes every claim and restores the 5 fictional demo claims.</p>
+      </div>
+      <form method="post" action="{{ url_for('admin_reset_demo') }}" data-confirm="Reset the database? Every claim will be deleted and the fictional demo claims restored.">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn btn--secondary" type="submit">{{ icon("refresh") }} Reset demo data</button>
+      </form>
+    </div>
+    <div class="admin-actions__item">
+      <div>
+        <p class="admin-actions__title">Delete all claims</p>
+        <p class="muted small">Empties the database so you can see the empty state.</p>
+      </div>
+      <form method="post" action="{{ url_for('admin_clear_all') }}" data-confirm="Delete ALL claims? This cannot be undone (but you can restore the demo data).">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn btn--danger" type="submit">{{ icon("trash") }} Delete all claims</button>
+      </form>
+    </div>
+  </div>
+</section>
+{% endblock %}

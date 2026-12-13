@@ -1,0 +1,89 @@
+{#
+  _macros.html - Reusable pieces of HTML ("macros" are like Python functions
+  that return HTML). Import them in a page with:
+      {% from "_macros.html" import icon, status_badge, timeline %}
+#}
+
+{# ---------------------------------------------------------------------------
+   icon(name): a small line icon drawn with SVG (Scalable Vector Graphics).
+   The drawing instructions below are written by us, not by users, so it is
+   safe to mark them |safe. NEVER use |safe on text a user typed.
+   Icon shapes are based on the open-source Lucide icon set (ISC licence).
+--------------------------------------------------------------------------- #}
+{% set ICON_SHAPES = {
+  "dashboard": '<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/>',
+  "file-plus": '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M9 15h6"/><path d="M12 18v-6"/>',
+  "file-text": '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M16 13H8"/><path d="M16 17H8"/><path d="M10 9H8"/>',
+  "list": '<path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/>',
+  "search": '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+  "shield": '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
+  "check": '<path d="M20 6 9 17l-5-5"/>',
+  "clock": '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+  "alert": '<circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
+  "info": '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
+  "inbox": '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+  "car": '<path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/>',
+  "user": '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+  "map-pin": '<path d="M20 10c0 5-5.5 10.2-7.4 11.8a1 1 0 0 1-1.2 0C9.5 20.2 4 15 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/>',
+  "calendar": '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/>',
+  "menu": '<path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/>',
+  "x": '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  "arrow-right": '<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>',
+  "refresh": '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+  "trash": '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>',
+  "bar-chart": '<path d="M3 3v18h18"/><path d="M7 16h8"/><path d="M7 11h12"/><path d="M7 6h3"/>',
+} %}
+
+{% macro icon(name, size=18, label=None) -%}
+<svg class="icon" width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none"
+     stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+     {% if label %}role="img" aria-label="{{ label }}"{% else %}aria-hidden="true"{% endif %}>
+  {{ ICON_SHAPES.get(name, "") | safe }}
+</svg>
+{%- endmacro %}
+
+
+{# ---------------------------------------------------------------------------
+   status_badge(status_key): coloured pill such as "Under review".
+   The text label is always shown, so colour is never the only signal.
+--------------------------------------------------------------------------- #}
+{% macro status_badge(status_key) -%}
+<span class="badge badge--{{ status_key }}">
+  <span class="badge__dot" aria-hidden="true"></span>{{ STATUS_LABELS.get(status_key, status_key) }}
+</span>
+{%- endmacro %}
+
+{% macro demo_badge(claim) -%}
+{% if claim.is_demo %}<span class="badge badge--demo" title="Fictional demonstration record">Demo</span>{% endif %}
+{%- endmacro %}
+
+
+{# ---------------------------------------------------------------------------
+   timeline(steps): the 4-step tracking timeline.
+   `steps` comes from claim_helpers.build_timeline().
+--------------------------------------------------------------------------- #}
+{% macro timeline(steps) -%}
+<ol class="timeline" aria-label="Claim progress">
+  {% for step in steps %}
+  <li class="timeline__step timeline__step--{{ step.state }}"
+      {% if step.state == "current" %}aria-current="step"{% endif %}>
+    <span class="timeline__marker" aria-hidden="true">
+      {% if step.state == "complete" %}{{ icon("check", 14) }}{% else %}{{ step.number }}{% endif %}
+    </span>
+    <div class="timeline__content">
+      <p class="timeline__label">
+        {{ step.label }}
+        {% if step.state == "current" %}<span class="timeline__now">Current</span>{% endif %}
+      </p>
+      <p class="timeline__description">{{ step.description }}</p>
+      {% if step.reached_at %}
+        <p class="timeline__date">{{ icon("clock", 12) }} {{ step.reached_at }}</p>
+      {% elif step.state == "upcoming" %}
+        <p class="timeline__date timeline__date--muted">Not reached yet</p>
+      {% endif %}
+    </div>
+  </li>
+  {% endfor %}
+</ol>
+<p class="simulated-note">{{ icon("info", 14) }} These are simulated demonstration statuses, not real insurer decisions.</p>
+{%- endmacro %}

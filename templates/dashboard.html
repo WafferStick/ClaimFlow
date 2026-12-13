@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, status_badge, demo_badge %}
+
+{% block title %}Dashboard{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Claims dashboard</h1>
+    <p class="page-subtitle">An overview of every demo claim stored in the local database.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn--primary" href="{{ url_for('new_claim') }}">{{ icon("file-plus") }} Submit a new claim</a>
+  </div>
+</div>
+
+{% if counts.total == 0 %}
+  {# ---------- Empty state: shown when the database has no claims ---------- #}
+  <section class="card empty-state">
+    <div class="empty-state__icon">{{ icon("inbox", 28) }}</div>
+    <h2>No claims yet</h2>
+    <p>The database is empty. Submit your first demo claim, or restore the fictional demo dataset to explore the dashboard.</p>
+    <div class="empty-state__actions">
+      <a class="btn btn--primary" href="{{ url_for('new_claim') }}">{{ icon("file-plus") }} Report a claim</a>
+      <form method="post" action="{{ url_for('admin_reset_demo') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="return_to" value="dashboard">
+        <button class="btn btn--secondary" type="submit">{{ icon("refresh") }} Load demo data</button>
+      </form>
+    </div>
+  </section>
+{% else %}
+
+  {# ---------- Statistic cards (numbers come from the database) ---------- #}
+  <section class="stats-grid" aria-label="Claim statistics">
+    <article class="stat-card">
+      <div class="stat-card__icon stat-card__icon--navy">{{ icon("file-text", 20) }}</div>
+      <p class="stat-card__label">Total demo claims</p>
+      <p class="stat-card__value" data-stat="total">{{ counts.total }}</p>
+    </article>
+    <article class="stat-card">
+      <div class="stat-card__icon stat-card__icon--slate">{{ icon("inbox", 20) }}</div>
+      <p class="stat-card__label">Newly submitted</p>
+      <p class="stat-card__value" data-stat="submitted">{{ counts.submitted }}</p>
+    </article>
+    <article class="stat-card">
+      <div class="stat-card__icon stat-card__icon--blue">{{ icon("clock", 20) }}</div>
+      <p class="stat-card__label">Under review</p>
+      <p class="stat-card__value" data-stat="under_review">{{ counts.under_review }}</p>
+    </article>
+    <article class="stat-card">
+      <div class="stat-card__icon stat-card__icon--amber">{{ icon("alert", 20) }}</div>
+      <p class="stat-card__label">Awaiting information</p>
+      <p class="stat-card__value" data-stat="awaiting_information">{{ counts.awaiting_information }}</p>
+    </article>
+  </section>
+
+  <div class="grid-2">
+    {# ---------- Chart: drawn by static/js/dashboard.js from /api/stats ---------- #}
+    <section class="card">
+      <div class="card__header">
+        <h2 class="card__title">{{ icon("bar-chart") }} Claims by status</h2>
+      </div>
+      <div class="card__body">
+        <div class="chart" id="status-chart" data-stats-url="{{ url_for('api_stats') }}" aria-live="polite">
+          {# Fallback content: visible until JavaScript replaces it, and if JS is off. #}
+          <table class="table table--compact">
+            <caption class="visually-hidden">Number of claims in each status</caption>
+            <thead><tr><th scope="col">Status</th><th scope="col" class="num">Claims</th></tr></thead>
+            <tbody>
+              {% for step in STATUS_STEPS %}
+                <tr><td>{{ step.label }}</td><td class="num">{{ counts[step.key] }}</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <p class="chart__footnote">Workflow statuses are simulated for demonstration.</p>
+      </div>
+    </section>
+
+    {# ---------- Recent claims ---------- #}
+    <section class="card">
+      <div class="card__header">
+        <h2 class="card__title">{{ icon("clock") }} Recently submitted</h2>
+        <a class="card__link" href="{{ url_for('claims_list') }}">View all {{ icon("arrow-right", 14) }}</a>
+      </div>
+      <ul class="recent-list">
+        {% for claim in recent_claims %}
+          <li class="recent-list__item">
+            <a class="recent-list__link" href="{{ url_for('claim_detail', reference=claim.reference) }}">
+              <span class="recent-list__main">
+                <span class="mono">{{ claim.reference }}</span> {{ demo_badge(claim) }}
+                <span class="recent-list__meta">{{ INCIDENT_TYPES[claim.incident_type] }} · {{ claim.vehicle_make }} {{ claim.vehicle_model }}</span>
+              </span>
+              <span class="recent-list__side">
+                {{ status_badge(claim.status) }}
+                <span class="recent-list__date">{{ claim.submitted_at | timestamp }}</span>
+              </span>
+            </a>
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+  </div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/dashboard.js') }}" defer></script>
+{% endblock %}

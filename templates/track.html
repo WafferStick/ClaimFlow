@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, status_badge, demo_badge, timeline as render_timeline %}
+
+{% block title %}Track a claim{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Track a claim</h1>
+    <p class="page-subtitle">Enter a claim reference to see its current (simulated) status.</p>
+  </div>
+</div>
+
+<section class="card track-search">
+  {# method="get" puts the reference in the URL: /track?reference=CF-2026-ABC123 #}
+  <form class="search-form" method="get" action="{{ url_for('track_claim') }}" role="search">
+    <label class="field__label" for="reference">Claim reference</label>
+    <div class="search-form__row">
+      <div class="input-with-icon">
+        {{ icon("search", 18) }}
+        <input type="text" id="reference" name="reference" class="mono-input" maxlength="20"
+               placeholder="CF-2026-ABC123" value="{{ reference }}" autocomplete="off"
+               {% if error %}aria-invalid="true" aria-describedby="track-error"{% endif %}>
+      </div>
+      <button class="btn btn--primary" type="submit">Track claim</button>
+    </div>
+    <p class="field__hint">Try a demo reference: <a href="{{ url_for('track_claim', reference='CF-DEMO-B2002') }}" class="mono">CF-DEMO-B2002</a></p>
+  </form>
+</section>
+
+{% if error %}
+  <section class="card notice notice--error" id="track-error" role="alert">
+    {{ icon("alert", 20) }}
+    <div>
+      <p class="notice__title">{{ "Claim not found" if "No claim" in error else "Check the reference" }}</p>
+      <p>{{ error }}</p>
+    </div>
+  </section>
+{% endif %}
+
+{% if claim %}
+  <section class="card">
+    <div class="card__header card__header--split">
+      <div>
+        <p class="eyebrow">Claim reference</p>
+        <h2 class="card__title card__title--large mono">{{ claim.reference }} {{ demo_badge(claim) }}</h2>
+        <p class="muted small">Submitted {{ claim.submitted_at | timestamp }} · {{ INCIDENT_TYPES[claim.incident_type] }}</p>
+      </div>
+      <div class="track-status">
+        <p class="eyebrow">Current status</p>
+        {{ status_badge(claim.status) }}
+      </div>
+    </div>
+    <div class="card__body">
+      {{ render_timeline(timeline) }}
+      <a class="btn btn--secondary" href="{{ url_for('claim_detail', reference=claim.reference) }}">View full claim details {{ icon("arrow-right") }}</a>
+    </div>
+  </section>
+{% endif %}
+{% endblock %}
