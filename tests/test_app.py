@@ -61,7 +61,7 @@ def test_empty_submission_is_rejected(client, app):
     page = response.get_data(as_text=True)
 
     assert response.status_code == 422
-    assert "14 fields need attention" in page
+    assert "16 fields need attention" in page
     assert "Please enter your full name." in page
     assert "Please choose the type of incident." in page
     assert count_claims(app) == before       # nothing saved
@@ -118,7 +118,9 @@ def test_duplicate_reference_is_retried(app, valid_form):
         return references_to_return.pop(0)
 
     clean_data = {key: value for key, value in valid_form.items() if key != "csrf_token"}
-    clean_data.update({"other_vehicle_involved": 1, "anyone_injured": 0, "documents_available": 1})
+    clean_data.update({"other_vehicle_involved": 1, "anyone_injured": 0, "police_reported": 1,
+                       "police_report_reference": None, "cover_type": "comprehensive",
+                       "responsibility": "other_driver"})
 
     with app.app_context():
         new_reference = database.create_claim(clean_data, reference_generator=fake_generator)
@@ -129,7 +131,9 @@ def test_duplicate_reference_is_retried(app, valid_form):
 
 def test_gives_up_after_repeated_duplicates(app, valid_form):
     clean_data = {key: value for key, value in valid_form.items() if key != "csrf_token"}
-    clean_data.update({"other_vehicle_involved": 1, "anyone_injured": 0, "documents_available": 1})
+    clean_data.update({"other_vehicle_involved": 1, "anyone_injured": 0, "police_reported": 1,
+                       "police_report_reference": None, "cover_type": "comprehensive",
+                       "responsibility": "other_driver"})
     with app.app_context():
         with pytest.raises(database.ReferenceGenerationError):
             database.create_claim(clean_data, reference_generator=lambda: DEMO_CLAIMS[0]["reference"])
@@ -152,9 +156,12 @@ def test_tracking_existing_reference(client):
     page = response.get_data(as_text=True)
     assert response.status_code == 200
     assert "CF-DEMO-B2002" in page
-    assert 'timeline__step--current' in page
-    assert "Awaiting additional information" in page
-    assert "simulated demonstration statuses" in page
+    # B2002 is waiting for the customer, so its timeline is paused and the
+    # reason the claims team gave is shown at the top.
+    assert 'timeline__step--paused' in page
+    assert "Waiting for your information" in page
+    assert "photos" in page
+    assert "Simulated demonstration statuses" in page
 
 
 # ----- 9. Tracking a nonexistent reference ----------------------------------
@@ -179,14 +186,14 @@ def test_detail_page_for_unknown_reference_is_404(client):
 def test_admin_can_change_status(client, app):
     reference = "CF-DEMO-E5005"
     response = client.post(f"/admin/claims/{reference}/status",
-                           data={"csrf_token": TEST_CSRF_TOKEN, "status": "under_review"})
+                           data={"csrf_token": TEST_CSRF_TOKEN, "status": "documents_check"})
     assert response.status_code == 303
 
     with app.app_context():
         claim = database.get_claim_by_reference(reference)
         history = database.get_status_history(claim["id"])
-    assert claim["status"] == "under_review"
-    assert history[-1]["status"] == "under_review"
+    assert claim["status"] == "documents_check"
+    assert history[-1]["status"] == "documents_check"
 
     page = client.get("/admin").get_data(as_text=True)
     assert f"Claim {reference} is now" in page   # success message shown
@@ -211,7 +218,8 @@ def test_dashboard_statistics_update(client, valid_form):
 
     submit(client, valid_form)
     client.post("/admin/claims/CF-DEMO-E5005/status",
-                data={"csrf_token": TEST_CSRF_TOKEN, "status": "awaiting_information"})
+                data={"csrf_token": TEST_CSRF_TOKEN, "status": "awaiting_information",
+                      "note": "Please send a photo of the damage."})
 
     after = client.get("/api/stats").get_json()
     after_counts = {item["key"]: item["count"] for item in after["statuses"]}
@@ -259,7 +267,7 @@ def test_search_and_filter(client):
     page = client.get("/claims?q=b20").get_data(as_text=True)
     assert "CF-DEMO-B2002" in page and "CF-DEMO-A1001" not in page
 
-    page = client.get("/claims?status=completed").get_data(as_text=True)
+    page = client.get("/claims?status=closed").get_data(as_text=True)
     assert "CF-DEMO-A1001" in page and "CF-DEMO-B2002" not in page
 
     page = client.get("/claims?q=NOTHING").get_data(as_text=True)
@@ -268,7 +276,7 @@ def test_search_and_filter(client):
 
 def test_api_status_does_not_leak_personal_data(client):
     data = client.get("/api/claims/CF-DEMO-A1001/status").get_json()
-    assert data["status"] == "completed" and data["simulated"] is True
+    assert data["status"] == "closed" and data["simulated"] is True
     assert "email" not in data and "full_name" not in data
     assert client.get("/api/claims/CF-2026-ZZZZZZ/status").status_code == 404
 

@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon %}
+
+{% block title %}Make a complaint{% endblock %}
+
+{#
+  A complaint is about the SERVICE: a delay, a decision you disagree with, or
+  how you were treated. It's kept separate from the claim, gets its own
+  reference, and is answered with reasons (IAIS ICP 19.11).
+#}
+{% macro field_error(name) -%}
+<p class="field-error" id="error-{{ name }}" {% if not errors.get(name) %}hidden{% endif %}>
+  {{ icon("alert", 14) }}<span>{{ errors.get(name, "") }}</span>
+</p>
+{%- endmacro %}
+{% macro invalid(name) -%}{% if errors.get(name) %}field--invalid{% endif %}{%- endmacro %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Make a complaint</h1>
+    <p class="page-subtitle">Tell us what went wrong with a claim or with our service. Please use fictional details only. This is a demonstration.</p>
+  </div>
+</div>
+
+<form class="claim-form" method="post" action="{{ url_for('new_complaint') }}" novalidate>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+  {% if errors %}
+    <div class="form-summary" role="alert" tabindex="-1" id="form-summary">
+      {{ icon("alert", 18) }}
+      <div>
+        <p><strong>{{ errors | length }} field{{ "s" if errors | length != 1 }} need{{ "" if errors | length != 1 else "s" }} attention.</strong></p>
+        <p>Your answers have been kept. Please fix the highlighted fields below.</p>
+      </div>
+    </div>
+  {% endif %}
+
+  <section class="card form-section">
+    <div class="form-grid">
+      <div class="field {{ invalid('full_name') }}">
+        <label class="field__label" for="full_name">Full name <span class="required" aria-hidden="true">*</span></label>
+        <input type="text" id="full_name" name="full_name" autocomplete="name" required maxlength="100"
+               placeholder="e.g. Jamie Example" value="{{ form_values.get('full_name', '') }}"
+               aria-describedby="error-full_name">
+        {{ field_error("full_name") }}
+      </div>
+      <div class="field {{ invalid('email') }}">
+        <label class="field__label" for="email">Email address <span class="required" aria-hidden="true">*</span></label>
+        <input type="email" id="email" name="email" autocomplete="email" required maxlength="254"
+               placeholder="jamie@example.com" value="{{ form_values.get('email', '') }}"
+               aria-describedby="error-email">
+        {{ field_error("email") }}
+      </div>
+      <div class="field {{ invalid('claim_reference') }}">
+        <label class="field__label" for="claim_reference">Claim reference <span class="optional">(if it's about a claim)</span></label>
+        <input type="text" id="claim_reference" name="claim_reference" maxlength="20" class="mono-input"
+               placeholder="CF-2026-ABC123" value="{{ form_values.get('claim_reference', '') }}"
+               aria-describedby="error-claim_reference">
+        {{ field_error("claim_reference") }}
+      </div>
+      <div class="field {{ invalid('category') }}">
+        <label class="field__label" for="category">What is it about? <span class="required" aria-hidden="true">*</span></label>
+        <select id="category" name="category" required aria-describedby="error-category">
+          <option value="">Choose an option…</option>
+          {% for key, label in COMPLAINT_CATEGORIES.items() %}
+            <option value="{{ key }}" {% if form_values.get('category') == key %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        {{ field_error("category") }}
+      </div>
+      <div class="field field--full {{ invalid('details') }}">
+        <label class="field__label" for="details">What went wrong? <span class="required" aria-hidden="true">*</span></label>
+        <textarea id="details" name="details" rows="5" required minlength="{{ details_min }}" maxlength="{{ details_max }}"
+                  placeholder="What happened, and what would put it right?"
+                  aria-describedby="hint-details error-details">{{ form_values.get('details', '') }}</textarea>
+        <p class="field__hint" id="hint-details">Between {{ details_min }} and {{ details_max }} characters.</p>
+        {{ field_error("details") }}
+      </div>
+    </div>
+  </section>
+
+  <div class="form-actions">
+    <p class="form-actions__note">{{ icon("info", 16) }} You'll get a complaint reference straight away. Every complaint is recorded and answered with reasons.</p>
+    <button class="btn btn--primary btn--large" type="submit">Send complaint {{ icon("arrow-right") }}</button>
+  </div>
+</form>
+{% endblock %}

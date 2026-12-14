@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon %}
+
+{% block title %}Complaint {{ complaint.reference }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <p class="eyebrow">Complaint reference</p>
+    <h1 class="page-title mono">{{ complaint.reference }}
+      {% if complaint.is_demo %}<span class="badge badge--demo">Demo</span>{% endif %}</h1>
+    <p class="page-subtitle">Received {{ complaint.created_at | timestamp }}. Keep this reference to check for an answer.</p>
+  </div>
+  <div class="page-actions">
+    <span class="badge {{ 'badge--closed' if complaint.status == 'resolved' else 'badge--submitted' }}">
+      <span class="badge__dot" aria-hidden="true"></span>{{ COMPLAINT_STATUSES[complaint.status] }}
+    </span>
+  </div>
+</div>
+
+<div class="grid-2 grid-2--wide-left">
+  <div class="stack">
+    <section class="card">
+      <div class="card__header"><h2 class="card__title">{{ icon("message") }} Your complaint</h2></div>
+      <div class="card__body">
+        <dl class="detail-list">
+          <div><dt>About</dt><dd>{{ COMPLAINT_CATEGORIES[complaint.category] }}</dd></div>
+          <div><dt>Claim</dt><dd class="mono">
+            {% if complaint.claim_reference %}<a href="{{ url_for('claim_detail', reference=complaint.claim_reference) }}">{{ complaint.claim_reference }}</a>{% else %}Not linked to a claim{% endif %}
+          </dd></div>
+          <div><dt>From</dt><dd>{{ complaint.full_name | mask_name }}</dd></div>
+          <div class="detail-list__full"><dt>Details</dt><dd class="preserve-lines">{{ complaint.details }}</dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card__header"><h2 class="card__title">{{ icon("check") }} Answer</h2></div>
+      <div class="card__body">
+        {% if complaint.status == "resolved" %}
+          <p class="preserve-lines">{{ complaint.response }}</p>
+          <p class="muted small">Answered {{ complaint.updated_at | timestamp }}.</p>
+        {% else %}
+          <p>Not answered yet. The (simulated) claims team has your complaint and will reply with reasons.</p>
+        {% endif %}
+      </div>
+    </section>
+  </div>
+
+  <div class="stack">
+    <section class="card">
+      <div class="card__header"><h2 class="card__title">{{ icon("info") }} What happens next</h2></div>
+      <div class="card__body">
+        <ol class="compact-list">
+          <li>Your complaint is recorded with this reference.</li>
+          <li>The insurer looks into it and answers in writing, with the reasons for its decision.</li>
+          <li>If you're still unhappy with the final answer, you can take it to the insurance regulator. In Qatar that is Qatar Central Bank, through its consumer protection service.</li>
+        </ol>
+        <p class="simulated-note">{{ icon("info", 14) }} This is a demonstration. No insurer or regulator receives this complaint.</p>
+      </div>
+    </section>
+  </div>
+</div>
+{% endblock %}

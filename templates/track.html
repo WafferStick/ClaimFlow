@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, status_badge, demo_badge, timeline as render_timeline %}
+{% from "_macros.html" import icon, status_badge, demo_badge, timeline as render_timeline, status_notice as render_notice %}
 
 {% block title %}Track a claim{% endblock %}
 
@@ -39,6 +39,7 @@
 {% endif %}
 
 {% if claim %}
+  {{ render_notice(notice, claim.reference) }}
   <section class="card">
     <div class="card__header card__header--split">
       <div>

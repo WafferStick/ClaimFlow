@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, status_badge %}
+{% from "_macros.html" import icon, status_badge, next_steps %}
 
 {% block title %}Claim submitted{% endblock %}
 
@@ -24,6 +24,9 @@
     <h2 class="summary-box__title">{{ icon("file-text") }} Claim summary</h2>
     <p>{{ summary }}</p>
   </div>
+
+  <h2 class="confirmation__subtitle">What happens next</h2>
+  {{ next_steps(route, checklist, late, claim.anyone_injured) }}
 
   <div class="confirmation__actions">
     <a class="btn btn--primary" href="{{ url_for('claim_detail', reference=claim.reference) }}">View claim {{ icon("arrow-right") }}</a>

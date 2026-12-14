@@ -230,12 +230,14 @@ img, svg { display: block; }
 .badge__dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .badge--submitted { background: var(--status-submitted-bg); color: var(--status-submitted-fg); }
 .badge--submitted .badge__dot { background: var(--status-submitted-dot); }
-.badge--under_review { background: var(--status-review-bg); color: var(--status-review-fg); }
-.badge--under_review .badge__dot { background: var(--status-review-dot); }
+.badge--documents_check, .badge--inspection { background: var(--status-review-bg); color: var(--status-review-fg); }
+.badge--documents_check .badge__dot, .badge--inspection .badge__dot { background: var(--status-review-dot); }
 .badge--awaiting_information { background: var(--status-waiting-bg); color: var(--status-waiting-fg); }
 .badge--awaiting_information .badge__dot { background: var(--status-waiting-dot); }
-.badge--completed { background: var(--status-complete-bg); color: var(--status-complete-fg); }
-.badge--completed .badge__dot { background: var(--status-complete-dot); }
+.badge--repair_approved, .badge--closed { background: var(--status-complete-bg); color: var(--status-complete-fg); }
+.badge--repair_approved .badge__dot, .badge--closed .badge__dot { background: var(--status-complete-dot); }
+.badge--declined { background: var(--danger-50); color: #8f1f1f; }
+.badge--declined .badge__dot { background: var(--danger-600); }
 .badge--demo {
   background: transparent; color: var(--grey-600); border: 1px dashed var(--grey-300);
   padding: 1px 8px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em;
@@ -248,6 +250,35 @@ img, svg { display: block; }
 .notice--warning .icon { color: var(--status-waiting-dot); }
 .notice--error { background: var(--danger-50); border-color: #f3c2c2; color: #7a1c1c; }
 .notice--error .icon { color: var(--danger-600); }
+.notice--info { background: var(--blue-50); border-color: var(--blue-100); color: var(--navy-800); }
+.notice--info .icon { color: var(--blue-600); }
+.notice__reason { margin: var(--space-1) 0 var(--space-2); white-space: pre-line; }
+
+/* Callouts: short, urgent messages inside the "what to do next" guidance.
+   They always carry an icon and words, never colour alone. */
+.callout { display: flex; gap: var(--space-3); padding: var(--space-3) var(--space-4); border: 1px solid; border-radius: var(--radius-md); text-align: left; }
+.callout p { margin: 0; }
+.callout--danger { background: var(--danger-50); border-color: #f3c2c2; color: #7a1c1c; }
+.callout--danger .icon { color: var(--danger-600); margin-top: 2px; }
+.callout--warning { background: #fffaf0; border-color: #f6dcae; color: #5c3a06; }
+.callout--warning .icon { color: var(--status-waiting-dot); margin-top: 2px; }
+
+.next-steps { display: flex; flex-direction: column; gap: var(--space-4); text-align: left; }
+.next-steps__block + .next-steps__block { padding-top: var(--space-4); border-top: 1px solid var(--grey-100); }
+.next-steps__title { display: flex; align-items: center; gap: var(--space-2); font-size: 15px; color: var(--navy-900); margin-bottom: var(--space-2); }
+.next-steps__title .icon { color: var(--blue-600); }
+
+.checklist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.checklist li { position: relative; padding-left: 24px; }
+.checklist li::before {
+  content: ""; position: absolute; left: 2px; top: 5px;
+  width: 12px; height: 12px; border: 2px solid var(--blue-500); border-radius: 3px;
+}
+.checklist--dont li::before {
+  content: "\00d7"; border: 0; width: auto; height: auto; top: -1px; left: 3px;
+  font-weight: 700; font-size: 17px; line-height: 1.4; color: var(--danger-600);
+}
+.compact-list { margin: var(--space-1) 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
 
 .flash-stack { display: flex; flex-direction: column; gap: var(--space-2); margin-bottom: var(--space-6); }
 .flash {
@@ -357,6 +388,8 @@ textarea { resize: vertical; min-height: 120px; }
 .radio-option:hover { border-color: #b9c0cc; }
 .radio-option:has(input:checked) { border-color: var(--blue-500); background: var(--blue-50); color: var(--navy-800); }
 .radio-option input { accent-color: var(--blue-600); margin: 0; }
+.radio-group--stack { flex-direction: column; }
+.optional { font-weight: 400; color: var(--grey-500); font-size: 13px; }
 .field--invalid .radio-option { border-color: var(--danger-600); }
 
 .form-summary {
@@ -418,6 +451,13 @@ textarea { resize: vertical; min-height: 120px; }
 .timeline__step--upcoming .timeline__description { color: var(--grey-500); }
 .timeline__date { display: flex; align-items: center; gap: 4px; font-size: 12.5px; color: var(--grey-600); margin-top: 4px; }
 .timeline__date--muted { color: #9aa3af; }
+/* Paused (waiting for the customer) and stopped (declined) steps. */
+.timeline__step--paused .timeline__marker { border-color: var(--status-waiting-dot); color: var(--status-waiting-fg); background: var(--status-waiting-bg); box-shadow: 0 0 0 4px #fff4e0; }
+.timeline__step--stopped .timeline__marker { border-color: var(--danger-600); color: var(--danger-600); background: var(--danger-50); }
+.timeline__now--paused { color: var(--status-waiting-fg); background: var(--status-waiting-bg); border-color: #f6dcae; }
+.timeline__now--stopped { color: #8f1f1f; background: var(--danger-50); border-color: #f3c2c2; }
+.timeline__step--skipped .timeline__label, .timeline__step--skipped .timeline__description { color: #9aa3af; font-weight: 500; }
+.timeline__step--skipped .timeline__marker { border-style: dashed; color: #9aa3af; }
 
 /* 10. CHART -----------------------------------------------------------------
    Horizontal bars, built by static/js/dashboard.js. Bar width is set by JS as
@@ -468,6 +508,7 @@ textarea { resize: vertical; min-height: 120px; }
 .confirmation__title { font-size: 26px; color: var(--navy-900); letter-spacing: -0.02em; }
 .confirmation__lead { color: var(--grey-600); margin-top: var(--space-2); }
 .confirmation .simulated-note { justify-content: center; }
+.confirmation__subtitle { font-size: 18px; color: var(--navy-900); margin: var(--space-8) 0 var(--space-4); text-align: left; }
 .confirmation__actions { display: flex; flex-wrap: wrap; gap: var(--space-3); justify-content: center; margin-top: var(--space-6); }
 .reference-box { margin: var(--space-6) auto 0; padding: var(--space-5); max-width: 420px; background: var(--grey-50); border: 1px dashed var(--grey-300); border-radius: var(--radius-md); display: flex; flex-direction: column; align-items: center; gap: var(--space-2); }
 .reference-box__label { font-size: 12.5px; color: var(--grey-500); text-transform: uppercase; letter-spacing: 0.06em; font-weight: 600; }
@@ -485,6 +526,9 @@ textarea { resize: vertical; min-height: 120px; }
 .admin-actions__title { font-weight: 600; }
 .status-form { display: flex; gap: var(--space-2); align-items: center; }
 .status-form select { width: auto; min-width: 0; padding: 6px 10px; font-size: 13.5px; }
+.status-form { flex-wrap: wrap; }
+.status-form input[type="text"] { flex: 1 1 220px; width: auto; padding: 6px 10px; font-size: 13.5px; }
+.status-form textarea { flex: 1 1 100%; padding: 6px 10px; font-size: 13.5px; }
 
 .sidebar-backdrop { display: none; }
 

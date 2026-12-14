@@ -17,7 +17,10 @@ How it works:
 import re
 from datetime import date, datetime, timedelta
 
-from claim_helpers import INCIDENT_TYPES, normalise_reference
+from claim_helpers import (
+    COMPLAINT_CATEGORIES, COVER_TYPES, INCIDENT_TYPES, REASON_REQUIRED_STATUSES,
+    RESPONSIBILITY_OPTIONS, normalise_reference,
+)
 
 # ---------------------------------------------------------------------------
 # Limits. Defined once so the HTML, JavaScript and Python agree.
@@ -30,6 +33,11 @@ DESCRIPTION_MAX_LENGTH = 1000
 VEHICLE_TEXT_MAX_LENGTH = 50
 REGISTRATION_MAX_LENGTH = 10
 MAX_INCIDENT_AGE_DAYS = 365     # demo rule: incidents must be reported within a year
+REPORT_REFERENCE_MAX_LENGTH = 30
+COMPLAINT_DETAILS_MIN_LENGTH = 20
+COMPLAINT_DETAILS_MAX_LENGTH = 1000
+STATUS_NOTE_MIN_LENGTH = 10
+STATUS_NOTE_MAX_LENGTH = 300
 
 # ---------------------------------------------------------------------------
 # Regular expressions ("regex"): patterns that text must match.
@@ -52,10 +60,23 @@ REGISTRATION_PATTERN = re.compile(r"^[A-Z0-9 \-]+$")
 # Claim reference, e.g. CF-2026-7KQ4MX (or a demo one like CF-DEMO-A1001).
 REFERENCE_PATTERN = re.compile(r"^CF-[A-Z0-9]{4}-[A-Z0-9]{5,6}$")
 
+# Complaint reference, e.g. CP-2026-7KQ4MX (or a demo one like CP-DEMO-X9001).
+COMPLAINT_REFERENCE_PATTERN = re.compile(r"^CP-[A-Z0-9]{4}-[A-Z0-9]{5,6}$")
+
+# Police / Traffic Department report number: letters, digits, spaces, / and -.
+# Formats differ, so this only blocks characters no report number would use.
+REPORT_REFERENCE_PATTERN = re.compile(r"^[A-Z0-9][A-Z0-9 /\-]*$")
+
 YES_NO_FIELDS = {
     "other_vehicle_involved": "Please tell us whether another vehicle was involved.",
     "anyone_injured": "Please tell us whether anyone was injured.",
-    "documents_available": "Please tell us whether documentation is available.",
+    "police_reported": "Please tell us whether the accident was reported to the police or Traffic Department.",
+}
+
+# Questions with more than two answers: field name -> (allowed answers, message).
+CHOICE_FIELDS = {
+    "cover_type": (COVER_TYPES, "Please tell us what kind of cover the policy has."),
+    "responsibility": (RESPONSIBILITY_OPTIONS, "Please tell us who was found responsible."),
 }
 
 
@@ -209,6 +230,24 @@ def check_yes_no(value, message):
     return None
 
 
+def check_choice(value, allowed, message):
+    """The value must be one of the keys in `allowed` (a dictionary)."""
+    if value not in allowed:
+        return message
+    return None
+
+
+def check_report_reference(value):
+    """Optional: people may still be waiting for the report or SMS."""
+    if not value:
+        return None
+    if len(value) > REPORT_REFERENCE_MAX_LENGTH:
+        return f"The report number must be {REPORT_REFERENCE_MAX_LENGTH} characters or fewer."
+    if not REPORT_REFERENCE_PATTERN.match(value):
+        return "The report number can only contain letters, numbers, spaces, / and -."
+    return None
+
+
 # ---------------------------------------------------------------------------
 # The main function used by app.py
 # ---------------------------------------------------------------------------
@@ -233,6 +272,7 @@ def validate_claim_form(form, today=None):
     vehicle_make = collapse_spaces(get_text(form, "vehicle_make"))
     vehicle_model = collapse_spaces(get_text(form, "vehicle_model"))
     vehicle_registration = collapse_spaces(get_text(form, "vehicle_registration")).upper()
+    police_report_reference = collapse_spaces(get_text(form, "police_report_reference")).upper()
 
     # 2. Run each check. Only store an error if there is one.
     checks = {
@@ -247,9 +287,12 @@ def validate_claim_form(form, today=None):
         "vehicle_make": check_vehicle_text(vehicle_make, "make"),
         "vehicle_model": check_vehicle_text(vehicle_model, "model"),
         "vehicle_registration": check_registration(vehicle_registration),
+        "police_report_reference": check_report_reference(police_report_reference),
     }
     for field_name, message in YES_NO_FIELDS.items():
         checks[field_name] = check_yes_no(get_text(form, field_name), message)
+    for field_name, (allowed, message) in CHOICE_FIELDS.items():
+        checks[field_name] = check_choice(get_text(form, field_name), allowed, message)
 
     for field_name, error_message in checks.items():
         if error_message:
@@ -271,7 +314,11 @@ def validate_claim_form(form, today=None):
         # "yes" -> 1, anything else -> 0 (and anything else already caused an error)
         "other_vehicle_involved": 1 if get_text(form, "other_vehicle_involved") == "yes" else 0,
         "anyone_injured": 1 if get_text(form, "anyone_injured") == "yes" else 0,
-        "documents_available": 1 if get_text(form, "documents_available") == "yes" else 0,
+        "police_reported": 1 if get_text(form, "police_reported") == "yes" else 0,
+        # An empty report number is stored as NULL ("not given"), not as "".
+        "police_report_reference": police_report_reference or None,
+        "cover_type": get_text(form, "cover_type"),
+        "responsibility": get_text(form, "responsibility"),
     }
     return clean_data, errors
 
@@ -287,3 +334,86 @@ def validate_reference(raw_reference):
     if not REFERENCE_PATTERN.match(reference):
         return reference, "That doesn't look like a ClaimFlow reference. It should look like CF-2026-ABC123."
     return reference, None
+
+
+def validate_complaint_reference(raw_reference):
+    """Like validate_reference, for complaint references (CP-...)."""
+    reference = normalise_reference(raw_reference)
+    if not reference or not COMPLAINT_REFERENCE_PATTERN.match(reference):
+        return reference, "That doesn't look like a complaint reference. It should look like CP-2026-ABC123."
+    return reference, None
+
+
+def validate_complaint_form(form, claim_exists):
+    """Validate the complaint form.
+
+    `claim_exists` is a function that returns True if a claim reference is in
+    the database. It's passed in (instead of importing database.py here) so
+    this file stays free of database code and easy to test.
+    Returns (clean_data, errors).
+    """
+    errors = {}
+    full_name = collapse_spaces(get_text(form, "full_name"))
+    email = get_text(form, "email").lower()
+    category = get_text(form, "category")
+    details = get_text(form, "details")
+    claim_reference = normalise_reference(get_text(form, "claim_reference"))
+
+    checks = {
+        "full_name": check_full_name(full_name),
+        "email": check_email(email),
+        "category": check_choice(category, COMPLAINT_CATEGORIES,
+                                 "Please choose what the complaint is about."),
+    }
+    if not details:
+        checks["details"] = "Please tell us what went wrong."
+    elif len(details) < COMPLAINT_DETAILS_MIN_LENGTH:
+        checks["details"] = f"Please write at least {COMPLAINT_DETAILS_MIN_LENGTH} characters."
+    elif len(details) > COMPLAINT_DETAILS_MAX_LENGTH:
+        checks["details"] = (f"Please keep it to {COMPLAINT_DETAILS_MAX_LENGTH} characters or fewer "
+                             f"(currently {len(details)}).")
+
+    # The claim reference is optional: a complaint can be about the service in general.
+    if claim_reference:
+        if not REFERENCE_PATTERN.match(claim_reference):
+            checks["claim_reference"] = "A claim reference looks like CF-2026-ABC123. Leave it empty if you don't have one."
+        elif not claim_exists(claim_reference):
+            checks["claim_reference"] = "We couldn't find a claim with that reference. Check it, or leave it empty."
+
+    for field_name, message in checks.items():
+        if message:
+            errors[field_name] = message
+
+    clean_data = {
+        "full_name": full_name,
+        "email": email,
+        "category": category,
+        "details": details,
+        "claim_reference": claim_reference or None,
+    }
+    return clean_data, errors
+
+
+def validate_status_note(new_status, raw_note):
+    """Check the message the claims team writes when changing a status.
+
+    Pausing or declining a claim needs a real reason for the customer.
+    Returns (clean_note_or_None, error_message_or_None).
+    """
+    note = collapse_spaces(raw_note or "")
+    if len(note) > STATUS_NOTE_MAX_LENGTH:
+        return note, f"The message must be {STATUS_NOTE_MAX_LENGTH} characters or fewer."
+    if new_status in REASON_REQUIRED_STATUSES and len(note) < STATUS_NOTE_MIN_LENGTH:
+        return note, ("Please write a message for the customer explaining why "
+                      f"(at least {STATUS_NOTE_MIN_LENGTH} characters).")
+    return note or None, None
+
+
+def validate_complaint_response(raw_response):
+    """The answer sent to the customer when a complaint is resolved."""
+    response = (raw_response or "").strip()
+    if len(response) < STATUS_NOTE_MIN_LENGTH:
+        return response, f"Please write the answer for the customer (at least {STATUS_NOTE_MIN_LENGTH} characters)."
+    if len(response) > COMPLAINT_DETAILS_MAX_LENGTH:
+        return response, f"The answer must be {COMPLAINT_DETAILS_MAX_LENGTH} characters or fewer."
+    return response, None

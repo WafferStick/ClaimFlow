@@ -5,6 +5,9 @@
 -- (e.g. "email") and each ROW is one record (e.g. one claim).
 --
 -- "IF NOT EXISTS" means running this file twice is harmless.
+--
+-- This is version 2 of the structure. database.py upgrades a version 1
+-- database (made by an older ClaimFlow) the first time it opens it.
 
 -- Turn on foreign key checks (SQLite has them off by default).
 PRAGMA foreign_keys = ON;
@@ -42,11 +45,24 @@ CREATE TABLE IF NOT EXISTS claims (
     -- Yes/No answers. SQLite has no true/false type, so we store 1 (yes) or 0 (no).
     other_vehicle_involved  INTEGER NOT NULL CHECK (other_vehicle_involved IN (0, 1)),
     anyone_injured          INTEGER NOT NULL CHECK (anyone_injured IN (0, 1)),
-    documents_available     INTEGER NOT NULL CHECK (documents_available IN (0, 1)),
+
+    -- The official report. Nearly every motor claim in Qatar needs the police
+    -- or Traffic Department report (or its SMS). The number is optional
+    -- because people may still be waiting for it.
+    -- These three columns, and the two below, may be NULL only for claims
+    -- made before ClaimFlow asked these questions; the form always fills them.
+    police_reported         INTEGER CHECK (police_reported IN (0, 1)),
+    police_report_reference TEXT    CHECK (length(police_report_reference) <= 30),
+
+    -- Together these decide which insurer usually handles the claim.
+    cover_type              TEXT    CHECK (cover_type IN ('comprehensive', 'third_party', 'not_sure')),
+    responsibility          TEXT    CHECK (responsibility IN (
+                                'other_driver', 'me', 'undecided', 'no_one_else')),
 
     -- Simulated workflow status. CHECK blocks any value not in this list.
     status                  TEXT    NOT NULL DEFAULT 'submitted' CHECK (status IN (
-                                'submitted', 'under_review', 'awaiting_information', 'completed')),
+                                'submitted', 'documents_check', 'awaiting_information',
+                                'inspection', 'repair_approved', 'closed', 'declined')),
 
     -- 1 = fictional record created by the demo seeder, 0 = submitted through the form.
     is_demo                 INTEGER NOT NULL DEFAULT 0 CHECK (is_demo IN (0, 1)),
@@ -68,11 +84,37 @@ CREATE TABLE IF NOT EXISTS status_history (
     claim_id    INTEGER NOT NULL REFERENCES claims (id) ON DELETE CASCADE,
 
     status      TEXT    NOT NULL CHECK (status IN (
-                    'submitted', 'under_review', 'awaiting_information', 'completed')),
+                    'submitted', 'documents_check', 'awaiting_information',
+                    'inspection', 'repair_approved', 'closed', 'declined')),
     changed_at  TEXT    NOT NULL,
+    -- The message shown to the customer for this change. Required (by the
+    -- Python code) when a claim is paused or declined, so they know why.
     note        TEXT
+);
+
+-- ---------------------------------------------------------------------------
+-- Table 3: complaints - one row per complaint about the service.
+-- A complaint is kept separate from the claim: it's about HOW the claim was
+-- handled (delay, a decision, communication), not the claim itself.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS complaints (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    reference       TEXT    NOT NULL UNIQUE,              -- e.g. CP-2026-7KQ4MX
+    -- The claim it's about, if any. Not a foreign key on purpose: the
+    -- complaint must stay on record even if the demo claims are reset.
+    claim_reference TEXT,
+    full_name       TEXT    NOT NULL,
+    email           TEXT    NOT NULL,
+    category        TEXT    NOT NULL CHECK (category IN ('delay', 'decision', 'communication', 'other')),
+    details         TEXT    NOT NULL CHECK (length(details) <= 1000),
+    status          TEXT    NOT NULL DEFAULT 'received' CHECK (status IN ('received', 'resolved')),
+    response        TEXT    CHECK (length(response) <= 1000),
+    is_demo         INTEGER NOT NULL DEFAULT 0 CHECK (is_demo IN (0, 1)),
+    created_at      TEXT    NOT NULL,
+    updated_at      TEXT    NOT NULL
 );
 
 -- An INDEX makes lookups by these columns fast (like an index in a book).
 CREATE INDEX IF NOT EXISTS idx_claims_status ON claims (status);
 CREATE INDEX IF NOT EXISTS idx_history_claim ON status_history (claim_id);
+CREATE INDEX IF NOT EXISTS idx_complaints_status ON complaints (status);

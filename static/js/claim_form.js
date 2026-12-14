@@ -31,6 +31,8 @@ document.addEventListener("DOMContentLoaded", function () {
   const TIME_PATTERN = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
   const REGISTRATION_PATTERN = /^[A-Za-z0-9 \-]+$/;
   const NAME_PATTERN = /^[\p{L} '.\-]+$/u;   // \p{L} = any letter, in any language
+  const REPORT_REFERENCE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9 \/\-]*$/;
+  const REPORT_REFERENCE_MAX = 30;
 
   const todayText = formatDateForInput(new Date());
   // Stop the date picker offering future dates.
@@ -102,7 +104,16 @@ document.addEventListener("DOMContentLoaded", function () {
     },
     other_vehicle_involved: requireRadio("Please tell us whether another vehicle was involved."),
     anyone_injured: requireRadio("Please tell us whether anyone was injured."),
-    documents_available: requireRadio("Please tell us whether documentation is available."),
+    police_reported: requireRadio("Please tell us whether the accident was reported to the police or Traffic Department."),
+    // Optional: an empty box is fine, but anything typed must look like a report number.
+    police_report_reference: function (value) {
+      if (value === "") return "";
+      if (value.length > REPORT_REFERENCE_MAX) return "The report number must be " + REPORT_REFERENCE_MAX + " characters or fewer.";
+      if (!REPORT_REFERENCE_PATTERN.test(value)) return "The report number can only contain letters, numbers, spaces, slashes and hyphens.";
+      return "";
+    },
+    cover_type: requireRadio("Please tell us what kind of cover the policy has."),
+    responsibility: requireRadio("Please tell us who was found responsible."),
   };
 
   // ----- Helpers -----------------------------------------------------------
@@ -180,7 +191,15 @@ document.addEventListener("DOMContentLoaded", function () {
     counterBox.classList.toggle("char-counter--over", description.value.length > DESCRIPTION_MAX);
   });
 
-  // 3. Check everything on submit.
+  // 3. Show the "call 999" warning as soon as someone answers "Yes" to injuries.
+  const injuryAlert = form.querySelector("[data-injury-alert]");
+  Array.from(form.elements["anyone_injured"]).forEach(function (radio) {
+    radio.addEventListener("change", function () {
+      injuryAlert.hidden = getFieldValue("anyone_injured") !== "yes";
+    });
+  });
+
+  // 4. Check everything on submit.
   form.addEventListener("submit", function (event) {
     let firstInvalidField = null;
 
@@ -206,7 +225,7 @@ document.addEventListener("DOMContentLoaded", function () {
     submitButton.textContent = "Submitting…";
   });
 
-  // 4. If the server sent the form back with errors, move focus to the summary.
+  // 5. If the server sent the form back with errors, move focus to the summary.
   const serverSummary = document.getElementById("form-summary");
   if (serverSummary) {
     serverSummary.focus();

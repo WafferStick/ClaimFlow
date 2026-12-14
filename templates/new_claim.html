@@ -18,15 +18,20 @@
 {# invalid(name): adds a CSS class so the field gets a red border. #}
 {% macro invalid(name) -%}{% if errors.get(name) %}field--invalid{% endif %}{%- endmacro %}
 
-{# yes_no(name, question): a pair of Yes/No radio buttons. #}
-{% macro yes_no(name, question) -%}
-<fieldset class="field {{ invalid(name) }}" data-field="{{ name }}">
+{#
+  choice(name, question, options, hint, wide): a group of radio buttons.
+  `options` is a list of (value, label) pairs. wide=True stacks long answers
+  one per line and makes the question span the whole row.
+#}
+{% macro choice(name, question, options, hint=None, wide=False) -%}
+<fieldset class="field {{ 'field--full' if wide }} {{ invalid(name) }}" data-field="{{ name }}">
   <legend class="field__label">{{ question }} <span class="required" aria-hidden="true">*</span></legend>
-  <div class="radio-group" role="radiogroup">
-    {% for value, label in [("yes", "Yes"), ("no", "No")] %}
+  {% if hint %}<p class="field__hint" id="hint-{{ name }}">{{ hint }}</p>{% endif %}
+  <div class="radio-group {{ 'radio-group--stack' if wide }}" role="radiogroup">
+    {% for value, label in options %}
       <label class="radio-option">
         <input type="radio" name="{{ name }}" value="{{ value }}" required
-               aria-describedby="error-{{ name }}"
+               aria-describedby="{% if hint %}hint-{{ name }} {% endif %}error-{{ name }}"
                {% if form_values.get(name) == value %}checked{% endif %}>
         <span>{{ label }}</span>
       </label>
@@ -34,6 +39,10 @@
   </div>
   {{ field_error(name) }}
 </fieldset>
+{%- endmacro %}
+
+{% macro yes_no(name, question, hint=None) -%}
+{{ choice(name, question, [("yes", "Yes"), ("no", "No")], hint) }}
 {%- endmacro %}
 
 {% block content %}
@@ -50,6 +59,21 @@
   The `required`, `maxlength` etc. attributes are still useful: our JS reads
   them, and they describe the rules to assistive technology.
 #}
+{# Safety comes before paperwork. These three points come from real motor
+   policies and claim guides: call 999 for injuries, never admit fault, and
+   don't start repairs before approval. #}
+<section class="card notice notice--info" role="note">
+  {{ icon("shield", 20) }}
+  <div>
+    <p class="notice__title">Before you start</p>
+    <ul class="compact-list">
+      <li>If anyone is hurt, call <strong>999</strong> first. Claims can wait.</li>
+      <li>Report the accident to the police or Traffic Department (for a minor two-car accident, often through the Metrash app). Most claims need that official report.</li>
+      <li>Don't admit fault, promise to pay, or start repairs until your insurer agrees in writing.</li>
+    </ul>
+  </div>
+</section>
+
 <form class="claim-form" id="claim-form" method="post" action="{{ url_for('new_claim') }}" novalidate
       data-description-min="{{ description_min }}" data-description-max="{{ description_max }}"
       data-max-age-days="{{ max_incident_age_days }}">
@@ -115,7 +139,7 @@
         <input type="date" id="incident_date" name="incident_date" required
                value="{{ form_values.get('incident_date', '') }}"
                aria-describedby="hint-incident_date error-incident_date">
-        <p class="field__hint" id="hint-incident_date">Cannot be in the future or more than 12 months ago.</p>
+        <p class="field__hint" id="hint-incident_date">Cannot be in the future or more than 12 months ago. Many policies ask you to tell the insurer within {{ NOTICE_PERIOD_HOURS }} hours.</p>
         {{ field_error("incident_date") }}
       </div>
       <div class="field {{ invalid('incident_time') }}" data-field="incident_time">
@@ -201,19 +225,38 @@
     </div>
   </section>
 
-  {# ======================= 4. Additional information ======================= #}
+  {# ======================= 4. Report, people and cover ======================= #}
   <section class="card form-section">
     <div class="form-section__header">
       <span class="form-section__step">4</span>
       <div>
-        <h2 class="form-section__title">{{ icon("info") }} Additional information</h2>
-        <p class="form-section__hint">Please do not upload or send real documents. This demo does not accept files.</p>
+        <h2 class="form-section__title">{{ icon("info") }} Report, people and cover</h2>
+        <p class="form-section__hint">These answers decide what happens next. Please do not upload or send real documents: this demo does not accept files.</p>
       </div>
     </div>
-    <div class="form-grid form-grid--three">
+    <div class="form-grid">
+      {{ yes_no("police_reported", "Has it been reported to the police or Traffic Department?") }}
+      <div class="field {{ invalid('police_report_reference') }}" data-field="police_report_reference">
+        <label class="field__label" for="police_report_reference">Report number <span class="optional">(if you have it)</span></label>
+        <input type="text" id="police_report_reference" name="police_report_reference" maxlength="30"
+               placeholder="e.g. DEMO-TR-1234" autocapitalize="characters" class="mono-input"
+               value="{{ form_values.get('police_report_reference', '') }}"
+               aria-describedby="hint-police_report_reference error-police_report_reference">
+        <p class="field__hint" id="hint-police_report_reference">From the report or the Traffic Department's SMS. Leave empty if you're still waiting for it.</p>
+        {{ field_error("police_report_reference") }}
+      </div>
       {{ yes_no("other_vehicle_involved", "Was another vehicle involved?") }}
-      {{ yes_no("anyone_injured", "Was anyone injured?") }}
-      {{ yes_no("documents_available", "Is documentation available?") }}
+      <div>
+        {{ yes_no("anyone_injured", "Was anyone injured?") }}
+        <div class="callout callout--danger" data-injury-alert role="alert" {% if form_values.get('anyone_injured') != 'yes' %}hidden{% endif %}>
+          {{ icon("alert", 18) }}
+          <p><strong>If anyone needs medical help, call 999 now.</strong> You can finish this form later.</p>
+        </div>
+      </div>
+      {{ choice("cover_type", "What kind of cover does the policy have?", COVER_TYPES.items() | list,
+                hint="It's on your policy schedule. Third-party cover pays for other people's losses; comprehensive also covers your own car.") }}
+      {{ choice("responsibility", "Who does the official report say was responsible?", RESPONSIBILITY_OPTIONS.items() | list,
+                hint="If the police or Traffic Department haven't decided yet, choose “Not decided yet”.", wide=True) }}
     </div>
   </section>
 

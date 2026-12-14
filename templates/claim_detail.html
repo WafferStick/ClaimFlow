@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, status_badge, demo_badge, timeline as render_timeline %}
+{% from "_macros.html" import icon, status_badge, demo_badge, timeline as render_timeline, status_notice as render_notice, next_steps %}
 
 {% block title %}Claim {{ claim.reference }}{% endblock %}
 
@@ -16,6 +16,8 @@
   </div>
   <div class="page-actions">{{ status_badge(claim.status) }}</div>
 </div>
+
+{{ render_notice(notice, claim.reference) }}
 
 <div class="grid-2 grid-2--wide-left">
   <div class="stack">
@@ -35,9 +37,25 @@
           <div class="detail-list__full"><dt>Description</dt><dd class="preserve-lines">{{ claim.description }}</dd></div>
           <div><dt>Another vehicle involved</dt><dd>{{ claim.other_vehicle_involved | yes_no }}</dd></div>
           <div><dt>Anyone injured</dt><dd>{{ claim.anyone_injured | yes_no }}</dd></div>
-          <div><dt>Documentation available</dt><dd>{{ claim.documents_available | yes_no }}</dd></div>
         </dl>
       </div>
+    </section>
+
+    <section class="card">
+      <div class="card__header"><h2 class="card__title">{{ icon("shield") }} Report and cover</h2></div>
+      <div class="card__body">
+        <dl class="detail-list">
+          <div><dt>Reported to police / Traffic Department</dt><dd>{{ claim.police_reported | yes_no }}</dd></div>
+          <div><dt>Report number</dt><dd class="mono">{{ claim.police_report_reference or ("Not given yet" if claim.police_reported is not none else "Not recorded") }}</dd></div>
+          <div><dt>Cover</dt><dd>{{ option_label(COVER_TYPES, claim.cover_type) }}</dd></div>
+          <div><dt>Responsible, according to the report</dt><dd>{{ option_label(RESPONSIBILITY_OPTIONS, claim.responsibility) }}</dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card__header"><h2 class="card__title">{{ icon("arrow-right") }} What to do next</h2></div>
+      <div class="card__body">{{ next_steps(route, checklist, late, claim.anyone_injured) }}</div>
     </section>
 
     <section class="card">
@@ -68,6 +86,13 @@
     <section class="card">
       <div class="card__header"><h2 class="card__title">{{ icon("clock") }} Progress</h2></div>
       <div class="card__body">{{ render_timeline(timeline) }}</div>
+    </section>
+
+    <section class="card">
+      <div class="card__body">
+        <p class="small">Unhappy with how this claim is being handled?</p>
+        <a class="btn btn--secondary btn--small" href="{{ url_for('new_complaint', claim=claim.reference) }}">{{ icon("message") }} Make a complaint</a>
+      </div>
     </section>
 
     <section class="card">

@@ -8,7 +8,7 @@
   <div>
     <p class="eyebrow eyebrow--warning">Demonstration administrator</p>
     <h1 class="page-title">Simulated claims workflow</h1>
-    <p class="page-subtitle">Move claims between demo statuses to see the dashboard and tracking timeline update.</p>
+    <p class="page-subtitle">Move claims between demo statuses to see the dashboard and tracking timeline update. Pausing or declining a claim needs a message that tells the customer why.</p>
   </div>
 </div>
 
@@ -66,6 +66,9 @@
                       <option value="{{ step.key }}" {% if claim.status == step.key %}selected{% endif %}>{{ step.label }}</option>
                     {% endfor %}
                   </select>
+                  <label class="visually-hidden" for="note-{{ claim.reference }}">Message to the customer for {{ claim.reference }}</label>
+                  <input type="text" id="note-{{ claim.reference }}" name="note" maxlength="{{ STATUS_NOTE_MAX_LENGTH }}"
+                         placeholder="Reason for the customer" title="Needed to pause or decline a claim">
                   <button class="btn btn--secondary btn--small" type="submit">Update</button>
                 </form>
                 </div>
@@ -84,13 +87,73 @@
   {% endif %}
 </section>
 
+<section class="card" id="complaints">
+  <div class="card__header card__header--split">
+    <h2 class="card__title">{{ icon("message") }} Complaints ({{ complaint_counts.total }})</h2>
+    <p class="muted small">{{ complaint_counts.received }} waiting for an answer · {{ complaint_counts.resolved }} answered</p>
+  </div>
+  <div class="card__body">
+    {# Counting complaints by cause shows recurring problems, e.g. many "delay" complaints. #}
+    <p class="small"><strong>By cause:</strong>
+      {% for key, label in COMPLAINT_CATEGORIES.items() %}
+        {{ label }}: {{ complaint_counts.by_category.get(key, 0) }}{% if not loop.last %} · {% endif %}
+      {% endfor %}
+    </p>
+  </div>
+  {% if complaints %}
+    <div class="table-wrap">
+      <table class="table">
+        <thead>
+          <tr>
+            <th scope="col">Complaint</th>
+            <th scope="col">About</th>
+            <th scope="col">Details</th>
+            <th scope="col">Answer</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for complaint in complaints %}
+            <tr>
+              <td data-label="Complaint">
+                <a class="mono table__link" href="{{ url_for('complaint_status', reference=complaint.reference) }}">{{ complaint.reference }}</a>
+                {% if complaint.is_demo %}<span class="badge badge--demo">Demo</span>{% endif %}
+                <br><span class="muted small">{{ complaint.created_at | timestamp }}</span>
+              </td>
+              <td data-label="About">{{ COMPLAINT_CATEGORIES[complaint.category] }}
+                {% if complaint.claim_reference %}<br><a class="mono small" href="{{ url_for('claim_detail', reference=complaint.claim_reference) }}">{{ complaint.claim_reference }}</a>{% endif %}
+              </td>
+              <td data-label="Details" class="preserve-lines">{{ complaint.details }}</td>
+              <td data-label="Answer">
+                {% if complaint.status == "resolved" %}
+                  <span class="badge badge--closed"><span class="badge__dot" aria-hidden="true"></span>Answered</span>
+                  <p class="small preserve-lines">{{ complaint.response }}</p>
+                {% else %}
+                  <form class="status-form" method="post" action="{{ url_for('admin_resolve_complaint', reference=complaint.reference) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <label class="visually-hidden" for="response-{{ complaint.reference }}">Answer to {{ complaint.reference }}</label>
+                    <textarea id="response-{{ complaint.reference }}" name="response" rows="2" maxlength="1000"
+                              placeholder="Answer for the customer, with reasons"></textarea>
+                    <button class="btn btn--secondary btn--small" type="submit">Send answer</button>
+                  </form>
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="card__body"><p class="muted">No complaints.</p></div>
+  {% endif %}
+</section>
+
 <section class="card">
   <div class="card__header"><h2 class="card__title">{{ icon("refresh") }} Demo data</h2></div>
   <div class="card__body admin-actions">
     <div class="admin-actions__item">
       <div>
         <p class="admin-actions__title">Reset demo data</p>
-        <p class="muted small">Deletes every claim and restores the 5 fictional demo claims.</p>
+        <p class="muted small">Deletes every claim and complaint, and restores the 5 fictional demo claims and 2 demo complaints.</p>
       </div>
       <form method="post" action="{{ url_for('admin_reset_demo') }}" data-confirm="Reset the database? Every claim will be deleted and the fictional demo claims restored.">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -100,9 +163,9 @@
     <div class="admin-actions__item">
       <div>
         <p class="admin-actions__title">Delete all claims</p>
-        <p class="muted small">Empties the database so you can see the empty state.</p>
+        <p class="muted small">Deletes every claim and complaint, so you can see the empty state.</p>
       </div>
-      <form method="post" action="{{ url_for('admin_clear_all') }}" data-confirm="Delete ALL claims? This cannot be undone (but you can restore the demo data).">
+      <form method="post" action="{{ url_for('admin_clear_all') }}" data-confirm="Delete ALL claims and complaints? This cannot be undone (but you can restore the demo data).">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button class="btn btn--danger" type="submit">{{ icon("trash") }} Delete all claims</button>
       </form>

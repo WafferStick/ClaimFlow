@@ -20,12 +20,16 @@ from flask import (
 import config
 import database
 from claim_helpers import (
-    INCIDENT_TYPES, STATUS_LABELS, STATUS_STEPS, build_claim_summary, build_timeline,
-    format_date, format_timestamp, mask_email, mask_name, normalise_reference, yes_no,
+    COMPLAINT_CATEGORIES, COMPLAINT_STATUSES, COVER_TYPES, INCIDENT_TYPES, NOTICE_PERIOD_HOURS,
+    REASON_REQUIRED_STATUSES, RESPONSIBILITY_OPTIONS, STATUS_LABELS, STATUS_STEPS, build_claim_summary,
+    build_timeline, claim_route, documents_checklist, format_date, format_timestamp, mask_email,
+    mask_name, normalise_reference, option_label, reported_late, status_notice, yes_no,
 )
 from validation import (
-    DESCRIPTION_MAX_LENGTH, DESCRIPTION_MIN_LENGTH, MAX_INCIDENT_AGE_DAYS,
-    validate_claim_form, validate_reference,
+    COMPLAINT_DETAILS_MAX_LENGTH, COMPLAINT_DETAILS_MIN_LENGTH, DESCRIPTION_MAX_LENGTH,
+    DESCRIPTION_MIN_LENGTH, MAX_INCIDENT_AGE_DAYS, STATUS_NOTE_MAX_LENGTH,
+    validate_claim_form, validate_complaint_form, validate_complaint_reference,
+    validate_complaint_response, validate_reference, validate_status_note,
 )
 
 logger = logging.getLogger("claimflow")
@@ -68,6 +72,14 @@ def register_template_helpers(app):
         STATUS_LABELS=STATUS_LABELS,
         STATUS_STEPS=STATUS_STEPS,
         INCIDENT_TYPES=INCIDENT_TYPES,
+        COVER_TYPES=COVER_TYPES,
+        RESPONSIBILITY_OPTIONS=RESPONSIBILITY_OPTIONS,
+        COMPLAINT_CATEGORIES=COMPLAINT_CATEGORIES,
+        COMPLAINT_STATUSES=COMPLAINT_STATUSES,
+        REASON_REQUIRED_STATUSES=REASON_REQUIRED_STATUSES,
+        NOTICE_PERIOD_HOURS=NOTICE_PERIOD_HOURS,
+        STATUS_NOTE_MAX_LENGTH=STATUS_NOTE_MAX_LENGTH,
+        option_label=option_label,
         csrf_token=get_csrf_token,
     )
 
@@ -181,7 +193,8 @@ def register_routes(app):
     def claim_confirmation(reference):
         claim = find_claim_or_404(reference)
         return render_template(
-            "confirmation.html", claim=claim, summary=build_claim_summary(claim)
+            "confirmation.html", claim=claim, summary=build_claim_summary(claim),
+            **claim_guidance(claim),
         )
 
     # ----- Claim details -------------------------------------------------
@@ -194,14 +207,16 @@ def register_routes(app):
             claim=claim,
             summary=build_claim_summary(claim),
             timeline=build_timeline(claim["status"], history),
+            notice=status_notice(claim["status"], history),
             history=history,
+            **claim_guidance(claim),
         )
 
     # ----- Tracking ------------------------------------------------------
     @app.route("/track")
     def track_claim():
         raw_reference = request.args.get("reference")
-        context = {"reference": "", "error": None, "claim": None, "timeline": None}
+        context = {"reference": "", "error": None, "claim": None, "timeline": None, "notice": None}
 
         if raw_reference is not None:  # the user submitted the search form
             reference, error = validate_reference(raw_reference)
@@ -219,6 +234,7 @@ def register_routes(app):
                     history = database.get_status_history(claim["id"])
                     context["claim"] = claim
                     context["timeline"] = build_timeline(claim["status"], history)
+                    context["notice"] = status_notice(claim["status"], history)
 
         # HTTP status codes tell the browser (and tests) what happened:
         # 200 = OK, 400 = badly formatted input, 404 = not found.
@@ -239,6 +255,8 @@ def register_routes(app):
             claims=claims,
             counts=database.get_status_counts(),
             selected_status=selected_status,
+            complaints=database.list_complaints(),
+            complaint_counts=database.get_complaint_counts(),
         )
 
     @app.route("/admin/claims/<reference>/status", methods=["POST"])
@@ -248,7 +266,13 @@ def register_routes(app):
             flash("That is not a valid demo status.", "error")
             return redirect(url_for("admin_dashboard"), code=303)
 
-        if database.update_claim_status(normalise_reference(reference), new_status):
+        # Pausing or declining a claim needs a reason the customer can read.
+        note, note_error = validate_status_note(new_status, request.form.get("note"))
+        if note_error:
+            flash(f"Claim {reference} was not changed. {note_error}", "error")
+            return redirect(url_for("admin_dashboard"), code=303)
+
+        if database.update_claim_status(normalise_reference(reference), new_status, note):
             flash(f"Claim {reference} is now “{STATUS_LABELS[new_status]}” (simulated).",
                   "success")
         else:
@@ -275,6 +299,48 @@ def register_routes(app):
         flash("All claims were deleted. Use “Reset demo data” to bring the demo back.",
               "success")
         return redirect(url_for("admin_dashboard"), code=303)
+
+    @app.route("/admin/complaints/<reference>/resolve", methods=["POST"])
+    def admin_resolve_complaint(reference):
+        reference, error = validate_complaint_reference(reference)
+        response_text, response_error = validate_complaint_response(request.form.get("response"))
+        if error:
+            flash("That complaint was not found.", "error")
+        elif response_error:
+            flash(f"Complaint {reference} was not answered. {response_error}", "error")
+        elif database.resolve_complaint(reference, response_text):
+            flash(f"Complaint {reference} was answered (simulated).", "success")
+        else:
+            flash("That complaint was not found.", "error")
+        return redirect(url_for("admin_dashboard") + "#complaints", code=303)
+
+    # ----- Complaints ----------------------------------------------------
+    @app.route("/complaints/new", methods=["GET", "POST"])
+    def new_complaint():
+        if request.method == "GET":
+            # A link from a claim page can fill in the claim reference.
+            prefill = {"claim_reference": normalise_reference(request.args.get("claim", ""))[:20]}
+            return render_complaint_form(form_values=prefill, errors={})
+
+        def claim_exists(claim_reference):
+            return database.get_claim_by_reference(claim_reference) is not None
+
+        clean_data, errors = validate_complaint_form(request.form, claim_exists)
+        if errors:
+            flash("Please correct the highlighted fields and submit again.", "error")
+            return render_complaint_form(form_values=request.form, errors=errors), 422
+
+        reference = database.create_complaint(clean_data)
+        flash("Your demo complaint was received.", "success")
+        return redirect(url_for("complaint_status", reference=reference))
+
+    @app.route("/complaints/<reference>")
+    def complaint_status(reference):
+        reference, error = validate_complaint_reference(reference)
+        complaint = None if error else database.get_complaint_by_reference(reference)
+        if complaint is None:
+            abort(404)
+        return render_template("complaint_status.html", complaint=complaint)
 
     # ----- JSON API ------------------------------------------------------
     # These return JSON (data) instead of HTML (a page). JavaScript in the
@@ -319,6 +385,25 @@ def render_claim_form(form_values, errors):
         description_max=DESCRIPTION_MAX_LENGTH,
         max_incident_age_days=MAX_INCIDENT_AGE_DAYS,
     )
+
+
+def render_complaint_form(form_values, errors):
+    return render_template(
+        "complaint_new.html",
+        form_values=form_values,
+        errors=errors,
+        details_min=COMPLAINT_DETAILS_MIN_LENGTH,
+        details_max=COMPLAINT_DETAILS_MAX_LENGTH,
+    )
+
+
+def claim_guidance(claim):
+    """What the customer should know and do next, for the claim pages."""
+    return {
+        "route": claim_route(claim.get("cover_type"), claim.get("responsibility")),
+        "checklist": documents_checklist(claim),
+        "late": reported_late(claim),
+    }
 
 
 def find_claim_or_404(raw_reference):

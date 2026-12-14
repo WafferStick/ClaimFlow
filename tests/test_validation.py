@@ -39,7 +39,7 @@ def test_empty_form_reports_every_required_field():
         "full_name", "email", "phone", "incident_date", "incident_time",
         "incident_location", "incident_type", "description", "vehicle_make",
         "vehicle_model", "vehicle_registration", "other_vehicle_involved",
-        "anyone_injured", "documents_available",
+        "anyone_injured", "police_reported", "cover_type", "responsibility",
     }
     assert set(errors) == expected_fields
 
@@ -163,9 +163,9 @@ def test_summary_mentions_key_facts(valid_form):
 def test_timeline_states():
     history = [
         {"status": "submitted", "changed_at": "2026-06-01T10:00:00+00:00"},
-        {"status": "under_review", "changed_at": "2026-06-02T10:00:00+00:00"},
+        {"status": "documents_check", "changed_at": "2026-06-02T10:00:00+00:00"},
     ]
-    steps = build_timeline("under_review", history)
-    assert [step["state"] for step in steps] == ["complete", "current", "upcoming", "upcoming"]
+    steps = build_timeline("documents_check", history)
+    assert [step["state"] for step in steps] == ["complete", "current", "upcoming", "upcoming", "upcoming"]
     assert steps[1]["reached_at"] == "02 Jun 2026, 10:00 UTC"
     assert steps[2]["reached_at"] is None

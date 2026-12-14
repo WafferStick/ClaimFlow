@@ -79,5 +79,8 @@ def valid_form():
         "vehicle_registration": "demo 123",
         "other_vehicle_involved": "yes",
         "anyone_injured": "no",
-        "documents_available": "yes",
+        "police_reported": "yes",
+        "police_report_reference": "DEMO-TR-1234",
+        "cover_type": "comprehensive",
+        "responsibility": "other_driver",
     }

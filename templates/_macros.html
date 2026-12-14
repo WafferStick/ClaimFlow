@@ -31,6 +31,8 @@
   "arrow-right": '<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>',
   "refresh": '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
   "trash": '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>',
+  "message": '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  "pause": '<rect x="14" y="4" width="4" height="16" rx="1"/><rect x="6" y="4" width="4" height="16" rx="1"/>',
   "bar-chart": '<path d="M3 3v18h18"/><path d="M7 16h8"/><path d="M7 11h12"/><path d="M7 6h3"/>',
 } %}
 
@@ -59,25 +61,37 @@
 
 
 {# ---------------------------------------------------------------------------
-   timeline(steps): the 4-step tracking timeline.
-   `steps` comes from claim_helpers.build_timeline().
+   timeline(steps): the 5-step tracking timeline.
+   `steps` comes from claim_helpers.build_timeline(). Each step's state is
+   written as a word as well as shown by colour, so colour is never the only
+   signal.
 --------------------------------------------------------------------------- #}
+{% set STEP_STATE_WORDS = {"current": "Current", "paused": "Paused", "stopped": "Declined here"} %}
+
 {% macro timeline(steps) -%}
 <ol class="timeline" aria-label="Claim progress">
   {% for step in steps %}
   <li class="timeline__step timeline__step--{{ step.state }}"
-      {% if step.state == "current" %}aria-current="step"{% endif %}>
+      {% if step.state in ("current", "paused", "stopped") %}aria-current="step"{% endif %}>
     <span class="timeline__marker" aria-hidden="true">
-      {% if step.state == "complete" %}{{ icon("check", 14) }}{% else %}{{ step.number }}{% endif %}
+      {% if step.state == "complete" %}{{ icon("check", 14) }}
+      {% elif step.state == "paused" %}{{ icon("pause", 12) }}
+      {% elif step.state == "stopped" %}{{ icon("x", 14) }}
+      {% else %}{{ step.number }}{% endif %}
     </span>
     <div class="timeline__content">
       <p class="timeline__label">
         {{ step.label }}
-        {% if step.state == "current" %}<span class="timeline__now">Current</span>{% endif %}
+        {% if step.state in STEP_STATE_WORDS %}<span class="timeline__now timeline__now--{{ step.state }}">{{ STEP_STATE_WORDS[step.state] }}</span>{% endif %}
       </p>
       <p class="timeline__description">{{ step.description }}</p>
       {% if step.reached_at %}
         <p class="timeline__date">{{ icon("clock", 12) }} {{ step.reached_at }}</p>
+      {% endif %}
+      {% if step.usual_time %}
+        <p class="timeline__date timeline__date--muted">{{ step.usual_time }}</p>
+      {% elif step.state == "skipped" %}
+        <p class="timeline__date timeline__date--muted">Not needed: the claim was declined</p>
       {% elif step.state == "upcoming" %}
         <p class="timeline__date timeline__date--muted">Not reached yet</p>
       {% endif %}
@@ -85,5 +99,75 @@
   </li>
   {% endfor %}
 </ol>
-<p class="simulated-note">{{ icon("info", 14) }} These are simulated demonstration statuses, not real insurer decisions.</p>
+<p class="simulated-note">{{ icon("info", 14) }} Simulated demonstration statuses, not real insurer decisions. The usual times are examples; real insurers set their own.</p>
+{%- endmacro %}
+
+
+{# ---------------------------------------------------------------------------
+   status_notice(notice): what the customer must read now (a paused or
+   declined claim, with the reason). `notice` comes from
+   claim_helpers.status_notice() and may be None.
+--------------------------------------------------------------------------- #}
+{% macro status_notice(notice, claim_reference=None) -%}
+{% if notice %}
+<section class="card notice {{ 'notice--error' if notice.kind == 'declined' else 'notice--warning' }}" role="status">
+  {{ icon("x" if notice.kind == "declined" else "alert", 20) }}
+  <div>
+    <p class="notice__title">{{ notice.title }}</p>
+    <p class="notice__reason">{{ notice.text }}</p>
+    <p class="small">{{ notice.next }}
+      {% if notice.kind == "declined" and claim_reference %}
+        <a href="{{ url_for('new_complaint', claim=claim_reference) }}">Make a complaint</a>
+      {% endif %}
+    </p>
+  </div>
+</section>
+{% endif %}
+{%- endmacro %}
+
+
+{# ---------------------------------------------------------------------------
+   next_steps(route, checklist, late, injured): the "what to do now" guidance
+   on the confirmation and claim pages. General guidance only.
+--------------------------------------------------------------------------- #}
+{% macro next_steps(route, checklist, late, injured) -%}
+<div class="next-steps">
+  {% if injured %}
+    <div class="callout callout--danger" role="note">
+      {{ icon("alert", 18) }}
+      <p><strong>Someone was injured.</strong> If anyone still needs medical help, call 999 now. Medical reports will be needed for the claim.</p>
+    </div>
+  {% endif %}
+
+  {% if late %}
+    <div class="callout callout--warning" role="note">
+      {{ icon("clock", 18) }}
+      <p><strong>Reported more than {{ NOTICE_PERIOD_HOURS }} hours after the incident.</strong> Some policies ask you to tell the insurer within {{ NOTICE_PERIOD_HOURS }} hours. Tell your insurer now and explain the reason for the delay.</p>
+    </div>
+  {% endif %}
+
+  {% if route %}
+    <div class="next-steps__block">
+      <h3 class="next-steps__title">{{ icon("arrow-right", 16) }} Which insurer usually handles this: {{ route.title }}</h3>
+      <p>{{ route.text }}</p>
+      <p class="muted small">General guidance only. Your policy wording and your insurer decide what is covered.</p>
+    </div>
+  {% endif %}
+
+  <div class="next-steps__block">
+    <h3 class="next-steps__title">{{ icon("file-text", 16) }} Documents your insurer will usually ask for</h3>
+    <ul class="checklist">
+      {% for item in checklist %}<li>{{ item }}</li>{% endfor %}
+    </ul>
+  </div>
+
+  <div class="next-steps__block">
+    <h3 class="next-steps__title">{{ icon("shield", 16) }} Until your insurer agrees in writing</h3>
+    <ul class="checklist checklist--dont">
+      <li>Don't admit fault or promise to pay anyone.</li>
+      <li>Don't let a garage start repairs before the repair is approved.</li>
+      <li>Keep a copy of every document and message.</li>
+    </ul>
+  </div>
+</div>
 {%- endmacro %}

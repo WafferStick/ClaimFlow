@@ -19,7 +19,10 @@ import sqlite3
 from flask import current_app, g
 
 import config
-from claim_helpers import STATUS_LABELS, generate_claim_reference, utc_now_iso
+from claim_helpers import (
+    IN_PROGRESS_STATUSES, STATUS_LABELS, generate_claim_reference, generate_complaint_reference,
+    utc_now_iso,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -56,10 +59,31 @@ def close_db(error=None):
 
 
 # ---------------------------------------------------------------------------
-# Creating the tables
+# Creating (and upgrading) the tables
 # ---------------------------------------------------------------------------
+# The version of the database structure this code expects. SQLite keeps a
+# number called "user_version" in the database file, which we use to know
+# whether a database was made by an older ClaimFlow.
+#   version 0/1: the first ClaimFlow (4 statuses, "documentation available")
+#   version 2:   report, cover and responsibility questions, 7 statuses, complaints
+SCHEMA_VERSION = 2
+
+
+def read_schema():
+    with open(config.SCHEMA_PATH, encoding="utf-8") as schema_file:
+        return schema_file.read()
+
+
+def table_exists(connection, table_name):
+    row = connection.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (table_name,)
+    ).fetchone()
+    return row is not None
+
+
 def initialise_database(database_path, seed_demo_data=True):
-    """Create the database file and tables if they do not exist yet.
+    """Create the database file and tables if they do not exist yet, and
+    upgrade a database made by an older version of ClaimFlow.
 
     Returns True if a brand-new database was created.
     Demo data is only added for a NEW database, so if you delete all claims
@@ -73,20 +97,81 @@ def initialise_database(database_path, seed_demo_data=True):
 
     connection = connect(database_path)
     try:
-        with open(config.SCHEMA_PATH, encoding="utf-8") as schema_file:
-            connection.executescript(schema_file.read())
+        version = connection.execute("PRAGMA user_version").fetchone()[0]
+        if table_exists(connection, "claims") and version < SCHEMA_VERSION:
+            upgrade_to_version_2(connection)
+        else:
+            connection.executescript(read_schema())
+            connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
-        if is_new_database and seed_demo_data:
-            # Imported here (not at the top) to avoid a circular import,
-            # because demo_data.py itself imports from this file.
-            from demo_data import insert_demo_claims
+            if is_new_database and seed_demo_data:
+                # Imported here (not at the top) to avoid a circular import,
+                # because demo_data.py itself imports from this file.
+                from demo_data import insert_demo_data
 
-            insert_demo_claims(connection)
+                insert_demo_data(connection)
         connection.commit()
     finally:
         connection.close()
 
     return is_new_database
+
+
+def upgrade_to_version_2(connection):
+    """Upgrade a version 1 database (from the first ClaimFlow) to version 2.
+
+    SQLite can't change a column's CHECK rule in place, so the standard way is:
+    rename the old tables, create the new ones, copy the rows across, then
+    delete the old tables. It all happens in ONE transaction: if any step
+    fails, nothing changes and the old database is left exactly as it was.
+
+    What happens to the data:
+      * claims people submitted are kept. Old statuses are renamed
+        (under_review -> documents_check, completed -> closed). The new
+        questions are left empty (NULL), and the pages show "Not recorded".
+      * the fictional demo claims are replaced by the new demo set.
+      * the "documentation available" answer is dropped: the new form asks
+        about the official report instead, which is what insurers need.
+    """
+    from demo_data import insert_demo_data
+
+    old_claim_columns = (
+        "id, reference, full_name, email, phone, incident_date, incident_time, "
+        "incident_location, incident_type, description, vehicle_make, vehicle_model, "
+        "vehicle_registration, other_vehicle_involved, anyone_injured, is_demo, "
+        "submitted_at, updated_at"
+    )
+    new_status = (
+        "CASE status WHEN 'under_review' THEN 'documents_check' "
+        "WHEN 'completed' THEN 'closed' ELSE status END"
+    )
+    script = f"""
+        BEGIN;
+        ALTER TABLE status_history RENAME TO status_history_v1;
+        ALTER TABLE claims RENAME TO claims_v1;
+        DROP INDEX IF EXISTS idx_claims_status;
+        DROP INDEX IF EXISTS idx_history_claim;
+        {read_schema()}
+        INSERT INTO claims ({old_claim_columns}, status)
+            SELECT {old_claim_columns}, {new_status} FROM claims_v1 WHERE is_demo = 0;
+        INSERT INTO status_history (id, claim_id, status, changed_at, note)
+            SELECT id, claim_id, {new_status}, changed_at, note FROM status_history_v1
+            WHERE claim_id IN (SELECT id FROM claims);
+        DROP TABLE status_history_v1;
+        DROP TABLE claims_v1;
+        PRAGMA user_version = {SCHEMA_VERSION};
+    """
+    connection.commit()
+    connection.execute("PRAGMA foreign_keys = OFF")   # only takes effect outside a transaction
+    try:
+        connection.executescript(script)
+        insert_demo_data(connection)
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.execute("PRAGMA foreign_keys = ON")
 
 
 def init_app(app):
@@ -104,7 +189,8 @@ CLAIM_COLUMNS = [
     "reference", "full_name", "email", "phone",
     "incident_date", "incident_time", "incident_location", "incident_type", "description",
     "vehicle_make", "vehicle_model", "vehicle_registration",
-    "other_vehicle_involved", "anyone_injured", "documents_available",
+    "other_vehicle_involved", "anyone_injured",
+    "police_reported", "police_report_reference", "cover_type", "responsibility",
     "status", "is_demo", "submitted_at", "updated_at",
 ]
 
@@ -200,19 +286,24 @@ def update_claim_status(reference, new_status, note=None):
 
 
 def delete_all_claims():
-    """Remove every claim (history rows go too, thanks to ON DELETE CASCADE)."""
+    """Remove every claim and complaint.
+
+    History rows go too, thanks to ON DELETE CASCADE.
+    """
     connection = get_db()
     connection.execute("DELETE FROM claims")
+    connection.execute("DELETE FROM complaints")
     connection.commit()
 
 
 def reset_demo_data():
-    """Delete everything and re-insert the fictional demo claims."""
-    from demo_data import insert_demo_claims
+    """Delete everything and re-insert the fictional demo claims and complaints."""
+    from demo_data import insert_demo_data
 
     connection = get_db()
     connection.execute("DELETE FROM claims")
-    insert_demo_claims(connection)
+    connection.execute("DELETE FROM complaints")
+    insert_demo_data(connection)
     connection.commit()
 
 
@@ -269,8 +360,9 @@ def list_claims(status=None, reference_search=None, limit=None):
 def get_status_counts():
     """Count claims per status, straight from the database.
 
-    Returns e.g. {"total": 6, "submitted": 2, "under_review": 2, ...}
-    Every status appears, even ones with zero claims.
+    Returns e.g. {"total": 6, "submitted": 2, "inspection": 1, ..., "in_progress": 3}
+    Every status appears, even ones with zero claims. "in_progress" adds up
+    the steps between "submitted" and "closed".
     """
     counts = {status_key: 0 for status_key in STATUS_LABELS}
     rows = get_db().execute(
@@ -279,4 +371,93 @@ def get_status_counts():
     for row in rows:
         counts[row["status"]] = row["how_many"]
     counts["total"] = sum(counts[status_key] for status_key in STATUS_LABELS)
+    counts["in_progress"] = sum(counts[status_key] for status_key in IN_PROGRESS_STATUSES)
     return counts
+
+
+# ---------------------------------------------------------------------------
+# Complaints
+# ---------------------------------------------------------------------------
+COMPLAINT_COLUMNS = [
+    "reference", "claim_reference", "full_name", "email", "category", "details",
+    "status", "response", "is_demo", "created_at", "updated_at",
+]
+
+
+def insert_complaint_row(connection, complaint_data):
+    placeholders = ", ".join("?" for _ in COMPLAINT_COLUMNS)
+    column_list = ", ".join(COMPLAINT_COLUMNS)
+    values = [complaint_data[column] for column in COMPLAINT_COLUMNS]
+    connection.execute(f"INSERT INTO complaints ({column_list}) VALUES ({placeholders})", values)
+
+
+def create_complaint(clean_data, reference_generator=generate_complaint_reference):
+    """Save a VALIDATED complaint and return its reference (CP-...).
+
+    Duplicate references are retried exactly like claims (see create_claim).
+    """
+    connection = get_db()
+    now = utc_now_iso()
+    for _attempt in range(MAX_REFERENCE_ATTEMPTS):
+        complaint_data = dict(clean_data)
+        complaint_data.update({
+            "reference": reference_generator(),
+            "status": "received",
+            "response": None,
+            "is_demo": 0,
+            "created_at": now,
+            "updated_at": now,
+        })
+        try:
+            insert_complaint_row(connection, complaint_data)
+            connection.commit()
+            return complaint_data["reference"]
+        except sqlite3.IntegrityError as error:
+            connection.rollback()
+            if "complaints.reference" not in str(error):
+                raise
+    raise ReferenceGenerationError("Could not generate a unique complaint reference.")
+
+
+def get_complaint_by_reference(reference):
+    row = get_db().execute(
+        "SELECT * FROM complaints WHERE reference = ?", (reference,)
+    ).fetchone()
+    return dict(row) if row else None
+
+
+def list_complaints():
+    """Every complaint, open ones first, then newest first."""
+    rows = get_db().execute(
+        "SELECT * FROM complaints ORDER BY status = 'resolved', created_at DESC, id DESC"
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def get_complaint_counts():
+    """How many complaints per category and per status.
+
+    Counting complaints by cause is how a claims team spots a recurring
+    problem (for example, many "delay" complaints in one month).
+    """
+    counts = {"total": 0, "received": 0, "resolved": 0, "by_category": {}}
+    for row in get_db().execute(
+        "SELECT category, status, COUNT(*) AS how_many FROM complaints GROUP BY category, status"
+    ).fetchall():
+        counts["total"] += row["how_many"]
+        counts[row["status"]] += row["how_many"]
+        counts["by_category"][row["category"]] = (
+            counts["by_category"].get(row["category"], 0) + row["how_many"]
+        )
+    return counts
+
+
+def resolve_complaint(reference, response):
+    """Record the answer to a complaint. Returns True if it was found."""
+    connection = get_db()
+    cursor = connection.execute(
+        "UPDATE complaints SET status = 'resolved', response = ?, updated_at = ? WHERE reference = ?",
+        (response, utc_now_iso(), reference),
+    )
+    connection.commit()
+    return cursor.rowcount == 1
