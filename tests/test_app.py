@@ -8,7 +8,9 @@ The numbered section titles match the 12 test scenarios in the project brief.
 """
 
 import sqlite3
-from datetime import date, timedelta
+from datetime import timedelta
+
+from claim_helpers import local_today
 
 import pytest
 
@@ -94,7 +96,7 @@ def test_invalid_incident_date_is_rejected(client, valid_form):
 
 # ----- 5. Future incident date ----------------------------------------------
 def test_future_incident_date_is_rejected(client, valid_form):
-    valid_form["incident_date"] = (date.today() + timedelta(days=1)).isoformat()
+    valid_form["incident_date"] = (local_today() + timedelta(days=1)).isoformat()
     response = submit(client, valid_form)
     assert response.status_code == 422
     assert "cannot be in the future" in response.get_data(as_text=True)

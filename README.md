@@ -82,6 +82,9 @@ Optional settings, as environment variables:
 - `CLAIMFLOW_SECRET_KEY` sets the key used to sign session cookies. If it isn't set, a random one is made each time the app starts.
 - `CLAIMFLOW_DATABASE_PATH` uses a different database file.
 - `CLAIMFLOW_DEBUG=1` turns on Flask's debug mode. Only for development.
+- `CLAIMFLOW_SECURE_COOKIES=1` marks the session cookie as HTTPS-only. Set it on a server that uses HTTPS. Leave it off on your own computer, where the address starts with `http://`, or the form's security check will fail.
+
+Dates are worked out in Qatar time (UTC+3), whatever time zone the server's clock uses.
 
 ## Tests
 
@@ -89,7 +92,7 @@ Optional settings, as environment variables:
 python -m pytest
 ```
 
-There are 85 tests. They cover submitting valid and invalid claims, duplicate references, tracking, status changes, the "what happens next" guidance, complaints, the dashboard numbers, data surviving a restart, upgrading an old database, and the security checks below. Each test uses its own temporary database.
+There are 103 tests. They cover submitting valid and invalid claims, answers that contradict each other, dates around midnight in Qatar, duplicate references, searching, tracking, status changes, the "what happens next" guidance, complaints, the dashboard numbers, data surviving a restart, upgrading an old database, and the security checks below. Each test uses its own temporary database.
 
 ## Updating an existing copy
 
@@ -98,8 +101,8 @@ The database layout changed in this version (new questions, new statuses, a comp
 ## Security
 
 - All input is validated on the server, not just in the browser.
-- Every database query uses placeholders, so user input can't be run as SQL.
-- Forms that change data carry a CSRF token.
+- Every database query uses placeholders, so user input can't be run as SQL. In searches, `%` and `_` are treated as plain characters.
+- Every request that could change data (anything except GET, HEAD and OPTIONS) needs a CSRF token.
 - User text is always escaped when shown on a page.
 - The secret key comes from an environment variable, and debug mode is off by default.
 - The database lives outside the folder the website serves, so it can't be downloaded.

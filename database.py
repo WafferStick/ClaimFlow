@@ -39,6 +39,11 @@ def connect(database_path):
     return connection
 
 
+def escape_like(text):
+    """Make %, _ and \\ match themselves inside a LIKE pattern."""
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 def get_db():
     """Return the database connection for the CURRENT web request.
 
@@ -109,7 +114,13 @@ def initialise_database(database_path, seed_demo_data=True):
                 # because demo_data.py itself imports from this file.
                 from demo_data import insert_demo_data
 
-                insert_demo_data(connection)
+                # If two copies of the app start at the same moment on a new
+                # file, both think the database is new. BEGIN IMMEDIATE lets
+                # only one of them write at a time, and the second one finds
+                # the claims already there and adds nothing.
+                connection.execute("BEGIN IMMEDIATE")
+                if connection.execute("SELECT COUNT(*) FROM claims").fetchone()[0] == 0:
+                    insert_demo_data(connection)
         connection.commit()
     finally:
         connection.close()
@@ -343,8 +354,10 @@ def list_claims(status=None, reference_search=None, limit=None):
         parameters.append(status)
     if reference_search:
         # LIKE with % lets "7KQ" match "CF-2026-7KQ4MX" (partial search).
-        conditions.append("reference LIKE ?")
-        parameters.append(f"%{reference_search}%")
+        # In LIKE, % and _ are wildcards, so a search for "_" would match
+        # everything. Putting a backslash in front makes them plain characters.
+        conditions.append("reference LIKE ? ESCAPE '\\'")
+        parameters.append(f"%{escape_like(reference_search)}%")
 
     if conditions:
         sql += " WHERE " + " AND ".join(conditions)

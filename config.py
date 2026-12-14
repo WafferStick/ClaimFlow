@@ -59,5 +59,11 @@ class Config:
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = "Lax"
 
+    # "Secure" cookies are only ever sent over HTTPS, so nobody on the same
+    # Wi-Fi can read them. It is switched on by an environment variable because
+    # `python app.py` on your own computer uses plain HTTP, and the cookie
+    # (and with it the form's security token) would then never come back.
+    SESSION_COOKIE_SECURE = os.environ.get("CLAIMFLOW_SECURE_COOKIES") == "1"
+
     # Insert the fictional demo claims the first time the database is created.
     SEED_DEMO_DATA = True

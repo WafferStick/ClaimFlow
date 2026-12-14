@@ -8,7 +8,7 @@ pytest finds this file automatically.
 
 import os
 import sys
-from datetime import date, timedelta
+from datetime import timedelta
 
 import pytest
 
@@ -17,6 +17,7 @@ PROJECT_FOLDER = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, PROJECT_FOLDER)
 
 from app import create_app  # noqa: E402  (import after sys.path change)
+from claim_helpers import local_today  # noqa: E402
 
 TEST_CSRF_TOKEN = "test-csrf-token"
 
@@ -69,7 +70,7 @@ def valid_form():
         "full_name": "Jamie Example",
         "email": "jamie@example.com",
         "phone": "+44 7700 900123",
-        "incident_date": (date.today() - timedelta(days=2)).isoformat(),
+        "incident_date": (local_today() - timedelta(days=2)).isoformat(),
         "incident_time": "14:30",
         "incident_location": "Station Road car park",
         "incident_type": "collision_vehicle",

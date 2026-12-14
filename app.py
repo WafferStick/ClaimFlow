@@ -103,8 +103,12 @@ def get_csrf_token():
 def register_security(app):
     @app.before_request
     def check_csrf_token():
-        """Runs before every request. Rejects POSTs without the right token."""
-        if request.method != "POST":
+        """Runs before every request. Rejects changes without the right token.
+
+        Only "safe" methods, which never change anything, skip the check. A
+        PUT or DELETE route added later is protected without extra work.
+        """
+        if request.method in ("GET", "HEAD", "OPTIONS"):
             return None
         sent_token = request.form.get("csrf_token", "")
         expected_token = session.get("csrf_token", "")
@@ -217,15 +221,21 @@ def register_routes(app):
     def track_claim():
         raw_reference = request.args.get("reference")
         context = {"reference": "", "error": None, "claim": None, "timeline": None, "notice": None}
+        # HTTP status codes tell the browser (and tests) what happened:
+        # 200 = OK, 400 = badly formatted input, 404 = not found.
+        # Each branch sets its own code, so rewording a message can't change it.
+        status_code = 200
 
         if raw_reference is not None:  # the user submitted the search form
             reference, error = validate_reference(raw_reference)
             context["reference"] = reference
             if error:
                 context["error"] = error
+                status_code = 400
             else:
                 claim = database.get_claim_by_reference(reference)
                 if claim is None:
+                    status_code = 404
                     context["error"] = (
                         f"No claim was found with reference {reference}. "
                         "Please check it and try again."
@@ -236,11 +246,6 @@ def register_routes(app):
                     context["timeline"] = build_timeline(claim["status"], history)
                     context["notice"] = status_notice(claim["status"], history)
 
-        # HTTP status codes tell the browser (and tests) what happened:
-        # 200 = OK, 400 = badly formatted input, 404 = not found.
-        status_code = 200
-        if context["error"]:
-            status_code = 404 if "No claim" in context["error"] else 400
         return render_template("track.html", **context), status_code
 
     # ----- Demo admin ----------------------------------------------------
@@ -330,7 +335,13 @@ def register_routes(app):
             flash("Please correct the highlighted fields and submit again.", "error")
             return render_complaint_form(form_values=request.form, errors=errors), 422
 
-        reference = database.create_complaint(clean_data)
+        try:
+            reference = database.create_complaint(clean_data)
+        except Exception:
+            logger.exception("Failed to save a complaint")
+            flash("Sorry, something went wrong while saving your complaint. Please try again.", "error")
+            return render_complaint_form(form_values=request.form, errors={}), 500
+
         flash("Your demo complaint was received.", "success")
         return redirect(url_for("complaint_status", reference=reference))
 

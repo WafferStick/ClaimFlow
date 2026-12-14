@@ -15,11 +15,11 @@ How it works:
 """
 
 import re
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 
 from claim_helpers import (
     COMPLAINT_CATEGORIES, COVER_TYPES, INCIDENT_TYPES, REASON_REQUIRED_STATUSES,
-    RESPONSIBILITY_OPTIONS, normalise_reference,
+    RESPONSIBILITY_OPTIONS, local_today, normalise_reference,
 )
 
 # ---------------------------------------------------------------------------
@@ -149,9 +149,12 @@ def check_incident_date(value, today=None):
     """Must be a real calendar date, not in the future, and within the last year.
 
     `today` is a parameter so tests can pretend it is any day they like.
+    By default it is today in Qatar, not on the server: the server runs on UTC,
+    so for three hours after midnight in Doha it would call today's date
+    "the future" and reject it.
     """
     if today is None:
-        today = date.today()
+        today = local_today()
     if not value:
         return "Please enter the date of the incident."
     try:
@@ -298,6 +301,22 @@ def validate_claim_form(form, today=None):
         if error_message:
             errors[field_name] = error_message
 
+    # Answers that contradict each other. A field can be valid on its own and
+    # still make no sense next to another one.
+    police_reported = get_text(form, "police_reported") == "yes"
+    other_vehicle_involved = get_text(form, "other_vehicle_involved")
+    if other_vehicle_involved == "no" and get_text(form, "responsibility") == "other_driver":
+        errors.setdefault(
+            "responsibility",
+            "You said no other vehicle was involved, so it can't be the other driver. "
+            "Please check both answers.",
+        )
+    if not police_reported:
+        # A report number only means something if the police were told.
+        # The box may still hold text from before the answer changed, so drop it.
+        police_report_reference = ""
+        errors.pop("police_report_reference", None)
+
     # 3. Build the clean data (only meaningful when there are no errors).
     clean_data = {
         "full_name": full_name,
@@ -314,7 +333,7 @@ def validate_claim_form(form, today=None):
         # "yes" -> 1, anything else -> 0 (and anything else already caused an error)
         "other_vehicle_involved": 1 if get_text(form, "other_vehicle_involved") == "yes" else 0,
         "anyone_injured": 1 if get_text(form, "anyone_injured") == "yes" else 0,
-        "police_reported": 1 if get_text(form, "police_reported") == "yes" else 0,
+        "police_reported": 1 if police_reported else 0,
         # An empty report number is stored as NULL ("not given"), not as "".
         "police_report_reference": police_report_reference or None,
         "cover_type": get_text(form, "cover_type"),

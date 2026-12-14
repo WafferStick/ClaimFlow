@@ -6,7 +6,7 @@ functions, which makes them easy to understand and easy to test.
 """
 
 import secrets
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 # ---------------------------------------------------------------------------
 # Statuses
@@ -166,7 +166,7 @@ def generate_claim_reference(current_year=None, prefix=REFERENCE_PREFIX):
     (see database.create_claim) because "unlikely" is not "impossible".
     """
     if current_year is None:
-        current_year = datetime.now(timezone.utc).year
+        current_year = local_today().year
 
     random_part = ""
     for _ in range(REFERENCE_RANDOM_LENGTH):
@@ -193,6 +193,17 @@ def normalise_reference(raw_reference):
 # ---------------------------------------------------------------------------
 # Dates and display helpers
 # ---------------------------------------------------------------------------
+# Qatar is UTC+3 all year (no daylight saving), so a fixed offset is exact.
+# The server's clock runs on UTC, which is 3 hours behind: between midnight
+# and 3 am in Doha the server still thinks it is "yesterday".
+LOCAL_TIMEZONE = timezone(timedelta(hours=3), "Qatar")
+
+
+def local_today():
+    """Today's date in Qatar, whatever time zone the server uses."""
+    return datetime.now(LOCAL_TIMEZONE).date()
+
+
 def utc_now_iso():
     """Current time as text, e.g. '2026-12-13T09:30:00+00:00'.
 
@@ -501,13 +512,13 @@ def documents_checklist(claim):
 def reported_late(claim, notice_hours=NOTICE_PERIOD_HOURS):
     """True if the claim was submitted more than `notice_hours` after the incident.
 
-    The incident time has no time zone, so this treats it as UTC. That can be
-    a few hours out, which is fine for a reminder (it never blocks a claim).
+    People type the incident time as Qatar time, and submitted_at is stored
+    in UTC, so the incident time is read as Qatar time before comparing.
     """
     try:
         incident = datetime.strptime(
             f"{claim['incident_date']} {claim['incident_time']}", "%Y-%m-%d %H:%M"
-        ).replace(tzinfo=timezone.utc)
+        ).replace(tzinfo=LOCAL_TIMEZONE)
         submitted = datetime.fromisoformat(claim["submitted_at"])
     except (KeyError, TypeError, ValueError):
         return False

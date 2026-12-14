@@ -6,7 +6,9 @@ insurer usually handles the claim, which documents to prepare, the 72-hour
 notice reminder, and how a paused or declined claim is shown.
 """
 
-from datetime import date, timedelta
+from datetime import timedelta
+
+from claim_helpers import local_today
 
 import pytest
 
@@ -65,9 +67,10 @@ def test_checklist_for_theft_has_no_repair_permit():
 
 # ----- 72-hour reminder ------------------------------------------------------
 def test_reported_late():
+    # 10:00 in Qatar is 07:00 UTC, so 72 hours later is 07:00 UTC on the 4th.
     claim = {"incident_date": "2026-06-01", "incident_time": "10:00"}
-    assert not reported_late({**claim, "submitted_at": "2026-06-04T09:59:00+00:00"})
-    assert reported_late({**claim, "submitted_at": "2026-06-04T10:01:00+00:00"})
+    assert not reported_late({**claim, "submitted_at": "2026-06-04T06:59:00+00:00"})
+    assert reported_late({**claim, "submitted_at": "2026-06-04T07:01:00+00:00"})
 
 
 def test_reported_late_never_crashes_on_missing_data():
@@ -142,7 +145,7 @@ def test_status_note_needed_to_pause_or_decline():
 # ----- Pages -----------------------------------------------------------------
 def test_confirmation_shows_route_checklist_and_safety_messages(client, valid_form):
     valid_form["anyone_injured"] = "yes"
-    valid_form["incident_date"] = (date.today() - timedelta(days=5)).isoformat()
+    valid_form["incident_date"] = (local_today() - timedelta(days=5)).isoformat()
     page = client.post("/claims/new", data=valid_form, follow_redirects=True).get_data(as_text=True)
     assert "Claim from the other driver" in page
     assert "Documents your insurer will usually ask for" in page
@@ -152,7 +155,7 @@ def test_confirmation_shows_route_checklist_and_safety_messages(client, valid_fo
 
 
 def test_confirmation_has_no_late_warning_for_a_recent_claim(client, valid_form):
-    valid_form["incident_date"] = date.today().isoformat()
+    valid_form["incident_date"] = local_today().isoformat()
     valid_form["incident_time"] = "00:00"
     page = client.post("/claims/new", data=valid_form, follow_redirects=True).get_data(as_text=True)
     assert "more than 72 hours" not in page
