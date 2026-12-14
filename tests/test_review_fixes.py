@@ -150,3 +150,18 @@ def test_demo_data_is_not_added_twice(database_path):
     connection.close()
     assert count_after_first > 0
     assert count_after_second == count_after_first
+
+
+# ----- Second review: the frontend ---------------------------------------------
+def test_tracking_headings_do_not_depend_on_message_wording(client):
+    missing = client.get("/track?reference=CF-2026-ZZZZZZ").get_data(as_text=True)
+    badly_typed = client.get("/track?reference=nonsense!").get_data(as_text=True)
+    assert "Claim not found" in missing and "Check the reference" not in missing
+    assert "Check the reference" in badly_typed and "Claim not found" not in badly_typed
+
+
+def test_complaint_form_keeps_the_browser_checks(client):
+    page = client.get("/complaints/new").get_data(as_text=True)
+    form_tag = page[page.index('<form class="claim-form"'):]
+    form_tag = form_tag[:form_tag.index(">")]
+    assert "novalidate" not in form_tag

@@ -92,7 +92,7 @@ Dates are worked out in Qatar time (UTC+3), whatever time zone the server's cloc
 python -m pytest
 ```
 
-There are 103 tests. They cover submitting valid and invalid claims, answers that contradict each other, dates around midnight in Qatar, duplicate references, searching, tracking, status changes, the "what happens next" guidance, complaints, the dashboard numbers, data surviving a restart, upgrading an old database, and the security checks below. Each test uses its own temporary database.
+There are 105 tests. They cover submitting valid and invalid claims, answers that contradict each other, dates around midnight in Qatar, duplicate references, searching, tracking, status changes, the "what happens next" guidance, complaints, the dashboard numbers, data surviving a restart, upgrading an old database, and the security checks below. Each test uses its own temporary database.
 
 ## Updating an existing copy
 

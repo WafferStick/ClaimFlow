@@ -32,7 +32,7 @@
   <section class="card notice notice--error" id="track-error" role="alert">
     {{ icon("alert", 20) }}
     <div>
-      <p class="notice__title">{{ "Claim not found" if "No claim" in error else "Check the reference" }}</p>
+      <p class="notice__title">{{ "Claim not found" if not_found else "Check the reference" }}</p>
       <p>{{ error }}</p>
     </div>
   </section>

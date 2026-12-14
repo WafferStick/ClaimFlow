@@ -23,7 +23,10 @@
   </div>
 </div>
 
-<form class="claim-form" method="post" action="{{ url_for('new_complaint') }}" novalidate>
+{# No novalidate here: this form has no JavaScript checker of its own, so the
+   browser's built-in checks (required, email, minlength) give instant feedback.
+   The server checks everything again either way. #}
+<form class="claim-form" method="post" action="{{ url_for('new_complaint') }}">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
   {% if errors %}

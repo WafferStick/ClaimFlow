@@ -220,7 +220,8 @@ def register_routes(app):
     @app.route("/track")
     def track_claim():
         raw_reference = request.args.get("reference")
-        context = {"reference": "", "error": None, "claim": None, "timeline": None, "notice": None}
+        context = {"reference": "", "error": None, "not_found": False,
+                   "claim": None, "timeline": None, "notice": None}
         # HTTP status codes tell the browser (and tests) what happened:
         # 200 = OK, 400 = badly formatted input, 404 = not found.
         # Each branch sets its own code, so rewording a message can't change it.
@@ -236,6 +237,7 @@ def register_routes(app):
                 claim = database.get_claim_by_reference(reference)
                 if claim is None:
                     status_code = 404
+                    context["not_found"] = True
                     context["error"] = (
                         f"No claim was found with reference {reference}. "
                         "Please check it and try again."

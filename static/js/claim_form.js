@@ -113,7 +113,14 @@ document.addEventListener("DOMContentLoaded", function () {
       return "";
     },
     cover_type: requireRadio("Please tell us what kind of cover the policy has."),
-    responsibility: requireRadio("Please tell us who was found responsible."),
+    responsibility: function (value) {
+      if (value === "") return "Please tell us who was found responsible.";
+      // The same cross-check as validation.py: no other vehicle means no other driver.
+      if (value === "other_driver" && getFieldValue("other_vehicle_involved") === "no") {
+        return "You said no other vehicle was involved, so it can't be the other driver. Please check both answers.";
+      }
+      return "";
+    },
   };
 
   // ----- Helpers -----------------------------------------------------------
@@ -196,6 +203,16 @@ document.addEventListener("DOMContentLoaded", function () {
   Array.from(form.elements["anyone_injured"]).forEach(function (radio) {
     radio.addEventListener("change", function () {
       injuryAlert.hidden = getFieldValue("anyone_injured") !== "yes";
+    });
+  });
+
+  // 3b. Changing "another vehicle?" can make the responsibility answer wrong
+  // (or right again), so re-check it if it has been answered.
+  Array.from(form.elements["other_vehicle_involved"]).forEach(function (radio) {
+    radio.addEventListener("change", function () {
+      if (getFieldValue("responsibility") !== "") {
+        validateField("responsibility");
+      }
     });
   });
 
