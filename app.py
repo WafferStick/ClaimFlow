@@ -12,6 +12,7 @@ To run:  python app.py      then open http://127.0.0.1:5000
 import logging
 import os
 import secrets
+from datetime import timedelta
 
 from flask import (
     Flask, abort, flash, jsonify, redirect, render_template, request, session, url_for,
@@ -23,7 +24,7 @@ from claim_helpers import (
     COMPLAINT_CATEGORIES, COMPLAINT_STATUSES, COVER_TYPES, INCIDENT_TYPES, NOTICE_PERIOD_HOURS,
     REASON_REQUIRED_STATUSES, RESPONSIBILITY_OPTIONS, STATUS_LABELS, STATUS_STEPS, build_claim_summary,
     build_timeline, claim_route, documents_checklist, format_date, format_timestamp, mask_email,
-    mask_name, normalise_reference, option_label, reported_late, status_notice, yes_no,
+    local_today, mask_name, normalise_reference, option_label, reported_late, status_notice, yes_no,
 )
 from validation import (
     COMPLAINT_DETAILS_MAX_LENGTH, COMPLAINT_DETAILS_MIN_LENGTH, DESCRIPTION_MAX_LENGTH,
@@ -31,6 +32,8 @@ from validation import (
     validate_claim_form, validate_complaint_form, validate_complaint_reference,
     validate_complaint_response, validate_reference, validate_status_note,
 )
+
+from vehicles import VEHICLE_MAKES, VEHICLE_MODELS
 
 logger = logging.getLogger("claimflow")
 
@@ -390,6 +393,10 @@ def register_routes(app):
 
 def render_claim_form(form_values, errors):
     """Render the new-claim form (shared by the GET and POST branches)."""
+    # The allowed incident dates, in Qatar time, so the date picker greys out
+    # everything else. validation.py checks the same range on the server.
+    today = local_today()
+    oldest = today - timedelta(days=MAX_INCIDENT_AGE_DAYS)
     return render_template(
         "new_claim.html",
         form_values=form_values,
@@ -397,6 +404,10 @@ def render_claim_form(form_values, errors):
         description_min=DESCRIPTION_MIN_LENGTH,
         description_max=DESCRIPTION_MAX_LENGTH,
         max_incident_age_days=MAX_INCIDENT_AGE_DAYS,
+        incident_date_min=oldest.isoformat(),
+        incident_date_max=today.isoformat(),
+        vehicle_makes=VEHICLE_MAKES,
+        vehicle_models=VEHICLE_MODELS,
     )
 
 

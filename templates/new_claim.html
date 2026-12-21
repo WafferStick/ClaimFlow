@@ -136,10 +136,12 @@
     <div class="form-grid">
       <div class="field {{ invalid('incident_date') }}" data-field="incident_date">
         <label class="field__label" for="incident_date">Incident date <span class="required" aria-hidden="true">*</span></label>
+        {# min and max make the date picker grey out dates the server would reject. #}
         <input type="date" id="incident_date" name="incident_date" required
+               min="{{ incident_date_min }}" max="{{ incident_date_max }}"
                value="{{ form_values.get('incident_date', '') }}"
                aria-describedby="hint-incident_date error-incident_date">
-        <p class="field__hint" id="hint-incident_date">Cannot be in the future or more than 12 months ago. Many policies ask you to tell the insurer within {{ NOTICE_PERIOD_HOURS }} hours.</p>
+        <p class="field__hint" id="hint-incident_date">Between {{ incident_date_min | nice_date }} and today. Many policies ask you to tell the insurer within {{ NOTICE_PERIOD_HOURS }} hours.</p>
         {{ field_error("incident_date") }}
       </div>
       <div class="field {{ invalid('incident_time') }}" data-field="incident_time">
@@ -198,20 +200,27 @@
         <label class="field__label" for="vehicle_make">Make <span class="required" aria-hidden="true">*</span></label>
         <input type="text" id="vehicle_make" name="vehicle_make" list="vehicle-makes" required maxlength="50"
                placeholder="e.g. Toyota" value="{{ form_values.get('vehicle_make', '') }}"
-               aria-describedby="error-vehicle_make">
-        {# A datalist offers suggestions but still allows any make to be typed. #}
+               aria-describedby="hint-vehicle_make error-vehicle_make" data-suggest="makes">
+        {# A datalist offers suggestions but still allows any make to be typed.
+           claim_form.js swaps it for a smoother list; without JavaScript the
+           browser's own datalist is used. The makes live in vehicles.py. #}
         <datalist id="vehicle-makes">
-          {% for make in ["Audi", "BMW", "Ford", "Honda", "Hyundai", "Kia", "Mazda", "Mercedes-Benz", "Nissan", "Peugeot", "Renault", "Skoda", "Tesla", "Toyota", "Volkswagen", "Volvo"] %}
+          {% for make in vehicle_makes %}
             <option value="{{ make }}">
           {% endfor %}
         </datalist>
+        <p class="field__hint" id="hint-vehicle_make">Pick from the list or type your own.</p>
         {{ field_error("vehicle_make") }}
       </div>
       <div class="field {{ invalid('vehicle_model') }}" data-field="vehicle_model">
         <label class="field__label" for="vehicle_model">Model <span class="required" aria-hidden="true">*</span></label>
         <input type="text" id="vehicle_model" name="vehicle_model" required maxlength="50"
                placeholder="e.g. Corolla" value="{{ form_values.get('vehicle_model', '') }}"
-               aria-describedby="error-vehicle_model">
+               aria-describedby="hint-vehicle_model error-vehicle_model" data-suggest="models">
+        {# Model suggestions for each make, read by claim_form.js. A JSON script
+           block is data, not code, so the browser never runs it. #}
+        <script type="application/json" id="vehicle-models-data">{{ vehicle_models | tojson }}</script>
+        <p class="field__hint" id="hint-vehicle_model">Suggestions appear once you pick a make.</p>
         {{ field_error("vehicle_model") }}
       </div>
       <div class="field {{ invalid('vehicle_registration') }}" data-field="vehicle_registration">

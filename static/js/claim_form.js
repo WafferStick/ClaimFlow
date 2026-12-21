@@ -34,9 +34,20 @@ document.addEventListener("DOMContentLoaded", function () {
   const REPORT_REFERENCE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9 \/\-]*$/;
   const REPORT_REFERENCE_MAX = 30;
 
-  const todayText = formatDateForInput(new Date());
-  // Stop the date picker offering future dates.
-  document.getElementById("incident_date").max = todayText;
+  // The allowed date range comes from the server (min/max on the date box),
+  // in Qatar time, so it matches validation.py even if this computer's clock
+  // or time zone is different. The browser clock is only a fallback.
+  const dateInput = document.getElementById("incident_date");
+  if (!dateInput.max) {
+    dateInput.max = formatDateForInput(new Date());
+  }
+  if (!dateInput.min) {
+    const oldest = new Date();
+    oldest.setDate(oldest.getDate() - MAX_AGE_DAYS);
+    dateInput.min = formatDateForInput(oldest);
+  }
+  const DATE_MAX = dateInput.max;
+  const DATE_MIN = dateInput.min;
 
   // ----- The rules ---------------------------------------------------------
   const RULES = {
@@ -64,10 +75,8 @@ document.addEventListener("DOMContentLoaded", function () {
       if (value === "") return "Please enter the date of the incident.";
       if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return "Please enter a valid date (YYYY-MM-DD).";
       // Dates in YYYY-MM-DD format can be compared as text: "2026-01-05" < "2026-02-01".
-      if (value > todayText) return "The incident date cannot be in the future.";
-      const oldestAllowed = new Date();
-      oldestAllowed.setDate(oldestAllowed.getDate() - MAX_AGE_DAYS);
-      if (value < formatDateForInput(oldestAllowed)) return "This demo only accepts incidents from the last 12 months.";
+      if (value > DATE_MAX) return "The incident date cannot be in the future.";
+      if (value < DATE_MIN) return "This demo only accepts incidents from the last 12 months (on or after " + niceDate(DATE_MIN) + ").";
       return "";
     },
     incident_time: function (value) {
@@ -189,6 +198,42 @@ document.addEventListener("DOMContentLoaded", function () {
     });
   });
 
+  // 1b. Dates: also check shortly after the date changes, so a year like
+  // 1111 is flagged straight away. The short wait means typing "2026" one
+  // digit at a time doesn't flash an error at every keystroke.
+  let dateTimer = null;
+  ["input", "change"].forEach(function (eventName) {
+    dateInput.addEventListener(eventName, function () {
+      clearTimeout(dateTimer);
+      dateTimer = setTimeout(function () {
+        if (dateInput.value !== "") {
+          validateField("incident_date");
+        }
+      }, 700);
+    });
+  });
+
+  // 1c. Make and Model: a suggestion list you can pick from or ignore.
+  const makeInput = form.querySelector('[data-suggest="makes"]');
+  const modelInput = form.querySelector('[data-suggest="models"]');
+  const makeList = document.getElementById(makeInput.getAttribute("list"));
+  const MAKES = Array.from(makeList.options).map(function (option) { return option.value; });
+  let MODELS = {};
+  try {
+    MODELS = JSON.parse(document.getElementById("vehicle-models-data").textContent);
+  } catch (error) {
+    MODELS = {};  // no model suggestions; typing still works
+  }
+
+  function modelsForMake() {
+    const typedMake = makeInput.value.trim().toLowerCase();
+    const match = MAKES.find(function (make) { return make.toLowerCase() === typedMake; });
+    return match ? (MODELS[match] || []) : [];
+  }
+
+  addSuggestions(makeInput, function () { return MAKES; });
+  addSuggestions(modelInput, modelsForMake);
+
   // 2. Live character counter for the description.
   const description = document.getElementById("description");
   const counter = form.querySelector("[data-char-count]");
@@ -256,4 +301,167 @@ function formatDateForInput(date) {
   const month = String(date.getMonth() + 1).padStart(2, "0");  // months start at 0!
   const day = String(date.getDate()).padStart(2, "0");
   return year + "-" + month + "-" + day;
+}
+
+
+// "2026-12-21" -> "21 December 2026", for messages.
+function niceDate(dateText) {
+  const parts = dateText.split("-");
+  const months = ["January", "February", "March", "April", "May", "June", "July",
+    "August", "September", "October", "November", "December"];
+  return Number(parts[2]) + " " + months[Number(parts[1]) - 1] + " " + parts[0];
+}
+
+
+/*
+  addSuggestions(input, getOptions) - a suggestion list under a text box.
+
+  Replaces the browser's own <datalist> popup, which can stay stuck open in
+  some browsers. The person can pick a suggestion OR type anything else:
+  the list never limits what is accepted.
+
+  Works with the keyboard (Up/Down to move, Enter to pick, Escape to close)
+  and with screen readers (the standard "combobox" pattern).
+*/
+
+function addSuggestions(input, getOptions) {
+  const listId = input.id + "-suggestions";
+
+  // Put the box and its list in a wrapper so the list can sit right under it.
+  const wrapper = document.createElement("div");
+  wrapper.className = "suggest";
+  input.parentNode.insertBefore(wrapper, input);
+  wrapper.appendChild(input);
+
+  const list = document.createElement("ul");
+  list.className = "suggest__list";
+  list.id = listId;
+  list.setAttribute("role", "listbox");
+  list.hidden = true;
+  wrapper.appendChild(list);
+
+  // Turn off the browser's own popups so only ours shows.
+  input.removeAttribute("list");
+  input.setAttribute("autocomplete", "off");
+  input.setAttribute("role", "combobox");
+  input.setAttribute("aria-autocomplete", "list");
+  input.setAttribute("aria-expanded", "false");
+  input.setAttribute("aria-controls", listId);
+
+  let shown = [];       // the suggestions currently in the list
+  let activeIndex = -1; // which one is highlighted (-1 = none)
+
+  // Options that contain what was typed, with ones that START with it first.
+  // If the box is empty, or already holds an exact match, show everything,
+  // so it's easy to change your mind.
+  function matchingOptions() {
+    const options = getOptions();
+    const typed = input.value.trim().toLowerCase();
+    const exact = options.some(function (option) { return option.toLowerCase() === typed; });
+    if (typed === "" || exact) {
+      return options.slice();
+    }
+    const starts = options.filter(function (option) { return option.toLowerCase().startsWith(typed); });
+    const contains = options.filter(function (option) {
+      const lower = option.toLowerCase();
+      return !lower.startsWith(typed) && lower.includes(typed);
+    });
+    return starts.concat(contains);
+  }
+
+  function open() {
+    shown = matchingOptions();
+    list.textContent = "";  // remove old items
+    if (shown.length === 0) {
+      close();
+      return;
+    }
+    shown.forEach(function (option, index) {
+      const item = document.createElement("li");
+      item.id = listId + "-" + index;
+      item.className = "suggest__option";
+      item.setAttribute("role", "option");
+      item.setAttribute("aria-selected", "false");
+      item.textContent = option;  // textContent never interprets HTML (safe)
+      if (option.toLowerCase() === input.value.trim().toLowerCase()) {
+        item.classList.add("suggest__option--current");
+      }
+      item.addEventListener("mousemove", function () { setActive(index); });
+      item.addEventListener("click", function () { choose(index); });
+      list.appendChild(item);
+    });
+    activeIndex = -1;
+    input.removeAttribute("aria-activedescendant");
+    list.hidden = false;
+    input.setAttribute("aria-expanded", "true");
+  }
+
+  function close() {
+    list.hidden = true;
+    activeIndex = -1;
+    input.setAttribute("aria-expanded", "false");
+    input.removeAttribute("aria-activedescendant");
+  }
+
+  function setActive(index) {
+    const items = list.children;
+    if (activeIndex >= 0 && items[activeIndex]) {
+      items[activeIndex].classList.remove("suggest__option--active");
+      items[activeIndex].setAttribute("aria-selected", "false");
+    }
+    activeIndex = index;
+    const item = items[index];
+    if (item) {
+      item.classList.add("suggest__option--active");
+      item.setAttribute("aria-selected", "true");
+      input.setAttribute("aria-activedescendant", item.id);
+      item.scrollIntoView({ block: "nearest" });
+    }
+  }
+
+  function choose(index) {
+    input.value = shown[index];
+    close();
+    // Tell the rest of the form the value changed (re-checks errors, and
+    // updates the model suggestions when the make changes).
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  // Clicking the list must not take focus away from the box first,
+  // or the list would close before the click lands.
+  list.addEventListener("mousedown", function (event) { event.preventDefault(); });
+
+  input.addEventListener("focus", open);
+  input.addEventListener("click", function () {
+    if (list.hidden) open();
+  });
+  input.addEventListener("input", function (event) {
+    // Our own "input" event from choose() should not reopen the list.
+    if (event.isTrusted) open();
+  });
+  input.addEventListener("blur", close);
+
+  input.addEventListener("keydown", function (event) {
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      if (list.hidden) { open(); }
+      if (shown.length) setActive(Math.min(activeIndex + 1, shown.length - 1));
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      if (!list.hidden && shown.length) setActive(Math.max(activeIndex - 1, 0));
+    } else if (event.key === "Enter") {
+      // Only take over Enter when a suggestion is highlighted;
+      // otherwise Enter does what it normally does.
+      if (!list.hidden && activeIndex >= 0) {
+        event.preventDefault();
+        choose(activeIndex);
+      }
+    } else if (event.key === "Escape") {
+      if (!list.hidden) {
+        event.preventDefault();
+        close();
+      }
+    }
+  });
 }

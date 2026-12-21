@@ -102,6 +102,40 @@ def test_future_incident_date_is_rejected(client, valid_form):
     assert "cannot be in the future" in response.get_data(as_text=True)
 
 
+# ----- 5b. The form page limits the date and suggests vehicles -------------
+def test_form_date_picker_allows_only_the_last_12_months(client):
+    page = client.get("/claims/new").get_data(as_text=True)
+    today = local_today()
+    oldest = today - timedelta(days=365)
+    assert f'min="{oldest.isoformat()}" max="{today.isoformat()}"' in page
+
+
+def test_very_old_incident_date_is_rejected(client, valid_form):
+    valid_form["incident_date"] = "1111-04-22"
+    response = submit(client, valid_form)
+    assert response.status_code == 422
+    assert "last 12 months" in response.get_data(as_text=True)
+
+
+def test_form_suggests_makes_and_models(client):
+    import json
+    import re
+    page = client.get("/claims/new").get_data(as_text=True)
+    assert '<option value="Land Rover">' in page
+    found = re.search(r'<script type="application/json" id="vehicle-models-data">(.*?)</script>', page)
+    assert found, "model suggestions are missing from the page"
+    models = json.loads(found.group(1))
+    assert "Land Cruiser" in models["Toyota"]
+    assert "Patrol" in models["Nissan"]
+
+
+def test_any_make_and_model_can_still_be_typed(client, app, valid_form):
+    valid_form["vehicle_make"] = "Lada"
+    valid_form["vehicle_model"] = "Niva"
+    response = submit(client, valid_form)
+    assert response.status_code in (302, 303)
+
+
 # ----- 6. Invalid phone number ----------------------------------------------
 def test_invalid_phone_is_rejected(client, valid_form):
     valid_form["phone"] = "call me maybe"
