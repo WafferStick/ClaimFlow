@@ -305,6 +305,12 @@ def validate_claim_form(form, today=None):
     # still make no sense next to another one.
     police_reported = get_text(form, "police_reported") == "yes"
     other_vehicle_involved = get_text(form, "other_vehicle_involved")
+    if other_vehicle_involved == "no" and get_text(form, "incident_type") == "collision_vehicle":
+        errors.setdefault(
+            "other_vehicle_involved",
+            "You chose \"Collision with another vehicle\", so another vehicle was involved. "
+            "Please check both answers.",
+        )
     if other_vehicle_involved == "no" and get_text(form, "responsibility") == "other_driver":
         errors.setdefault(
             "responsibility",

@@ -62,8 +62,25 @@ def test_other_driver_cannot_be_responsible_without_another_vehicle(valid_form):
 
 
 def test_no_other_vehicle_with_a_matching_answer_is_fine(valid_form):
+    valid_form["incident_type"] = "weather"
     valid_form["other_vehicle_involved"] = "no"
     valid_form["responsibility"] = "no_one_else"
+    _, errors = validate_claim_form(valid_form)
+    assert errors == {}
+
+
+def test_collision_with_another_vehicle_needs_another_vehicle(valid_form):
+    valid_form["incident_type"] = "collision_vehicle"
+    valid_form["other_vehicle_involved"] = "no"
+    valid_form["responsibility"] = "me"
+    _, errors = validate_claim_form(valid_form)
+    assert "Collision with another vehicle" in errors["other_vehicle_involved"]
+
+
+def test_other_incident_types_can_have_no_other_vehicle(valid_form):
+    valid_form["incident_type"] = "collision_object"
+    valid_form["other_vehicle_involved"] = "no"
+    valid_form["responsibility"] = "me"
     _, errors = validate_claim_form(valid_form)
     assert errors == {}
 

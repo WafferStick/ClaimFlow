@@ -111,7 +111,15 @@ document.addEventListener("DOMContentLoaded", function () {
       if (!REGISTRATION_PATTERN.test(value)) return "The registration can only contain letters, numbers, spaces and hyphens.";
       return "";
     },
-    other_vehicle_involved: requireRadio("Please tell us whether another vehicle was involved."),
+    other_vehicle_involved: function (value) {
+      if (value === "") return "Please tell us whether another vehicle was involved.";
+      // The same cross-check as validation.py: a collision with another
+      // vehicle always involves another vehicle.
+      if (value === "no" && getFieldValue("incident_type") === "collision_vehicle") {
+        return "You chose \"Collision with another vehicle\", so another vehicle was involved. Please check both answers.";
+      }
+      return "";
+    },
     anyone_injured: requireRadio("Please tell us whether anyone was injured."),
     police_reported: requireRadio("Please tell us whether the accident was reported to the police or Traffic Department."),
     // Optional: an empty box is fine, but anything typed must look like a report number.
@@ -259,6 +267,13 @@ document.addEventListener("DOMContentLoaded", function () {
         validateField("responsibility");
       }
     });
+  });
+
+  // 3c. Changing the type of incident can do the same to "another vehicle?".
+  document.getElementById("incident_type").addEventListener("change", function () {
+    if (getFieldValue("other_vehicle_involved") !== "") {
+      validateField("other_vehicle_involved");
+    }
   });
 
   // 4. Check everything on submit.
