@@ -17,6 +17,19 @@ This is a portfolio project, not a real insurance service. It does not assess, a
 - A dashboard shows live numbers and a chart of claims by status.
 - A demo admin page lets you move claims between statuses, answer complaints, see complaints counted by cause, filter claims, and reset the sample data. Pausing or declining a claim needs a written reason for the customer.
 - Works on phones as well as desktops.
+- Every visitor gets their own private copy of the demo (see below), so nothing one visitor types can be seen by anyone else.
+
+## Private copies for every visitor
+
+ClaimFlow is a public demo, so anyone can open it and type anything. To stop one visitor's claims, status changes or "Delete all" from reaching the next visitor:
+
+- Everyone starts from the same clean demo data (5 claims, 2 complaints). Just looking around changes nothing and stores nothing.
+- The first time a visitor changes something, ClaimFlow makes a private copy of the demo for them. Its random id is kept in their signed session cookie. Every page, search and API then reads and writes only that copy.
+- Nobody else can see or change a visitor's copy, and the clean demo itself is never changed by anyone's actions.
+- A copy unused for 7 days is deleted. There are also limits: at most 1,000 copies, and 50 claims and 50 complaints per copy, so the demo can't be used to fill the server's disk.
+- "Reset demo data" and "Delete all claims" only affect the visitor's own copy.
+
+On a server, set `CLAIMFLOW_SECRET_KEY` (see below). Without it, a new key is made each time the app restarts, and visitors lose the link to their copy (it is then deleted after 7 days like any unused copy).
 
 ## Based on
 
@@ -79,7 +92,7 @@ Open http://127.0.0.1:5000 in your browser. The first run creates the database a
 
 Optional settings, as environment variables:
 
-- `CLAIMFLOW_SECRET_KEY` sets the key used to sign session cookies. If it isn't set, a random one is made each time the app starts.
+- `CLAIMFLOW_SECRET_KEY` sets the key used to sign session cookies. If it isn't set, a random one is made each time the app starts. Set it on a server, so visitors keep their private copy after a restart.
 - `CLAIMFLOW_DATABASE_PATH` uses a different database file.
 - `CLAIMFLOW_DEBUG=1` turns on Flask's debug mode. Only for development.
 - `CLAIMFLOW_SECURE_COOKIES=1` marks the session cookie as HTTPS-only. Set it on a server that uses HTTPS. Leave it off on your own computer, where the address starts with `http://`, or the form's security check will fail.
@@ -92,11 +105,11 @@ Dates are worked out in Qatar time (UTC+3), whatever time zone the server's cloc
 python -m pytest
 ```
 
-There are 105 tests. They cover submitting valid and invalid claims, answers that contradict each other, dates around midnight in Qatar, duplicate references, searching, tracking, status changes, the "what happens next" guidance, complaints, the dashboard numbers, data surviving a restart, upgrading an old database, and the security checks below. Each test uses its own temporary database.
+There are 128 tests. They cover submitting valid and invalid claims, answers that contradict each other, dates around midnight in Qatar, duplicate references, searching, tracking, status changes, the "what happens next" guidance, complaints, the dashboard numbers, data surviving a restart, upgrading an old database, visitors' private copies (one visitor's claims, deletions and status changes never reaching another), and the security checks below. Each test uses its own temporary database.
 
 ## Updating an existing copy
 
-The database layout changed in this version (new questions, new statuses, a complaints table). You don't need to delete anything: when the app starts, it upgrades the old database by itself. Claims people submitted are kept and their statuses are mapped to the new ones (Under review becomes Checking documents, Completed becomes Closed). The sample data is replaced with the new sample data.
+You don't need to delete anything: when the app starts, it upgrades an older database by itself. Older versions kept one shared set of claims that every visitor could see. Those rows were typed in by anonymous visitors, so the upgrade does not keep them (copying them into the clean demo would show them to everyone again). The tables are rebuilt with private copies and the fictional demo data is added back.
 
 ## Security
 
@@ -107,6 +120,7 @@ The database layout changed in this version (new questions, new statuses, a comp
 - The secret key comes from an environment variable, and debug mode is off by default.
 - The database lives outside the folder the website serves, so it can't be downloaded.
 - Error pages don't show internal details, and contact details are partly hidden on public pages.
+- Each visitor's data is kept in a private copy that other visitors can't read or change, with limits on how much can be stored.
 
 ## What it would need before real use
 

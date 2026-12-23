@@ -153,9 +153,9 @@
     <div class="admin-actions__item">
       <div>
         <p class="admin-actions__title">Reset demo data</p>
-        <p class="muted small">Deletes every claim and complaint, and restores the 5 fictional demo claims and 2 demo complaints.</p>
+        <p class="muted small">Deletes every claim and complaint in your copy, and restores the 5 fictional demo claims and 2 demo complaints. Other visitors are not affected.</p>
       </div>
-      <form method="post" action="{{ url_for('admin_reset_demo') }}" data-confirm="Reset the database? Every claim will be deleted and the fictional demo claims restored.">
+      <form method="post" action="{{ url_for('admin_reset_demo') }}" data-confirm="Reset your copy? Every claim in it will be deleted and the fictional demo claims restored.">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button class="btn btn--secondary" type="submit">{{ icon("refresh") }} Reset demo data</button>
       </form>
@@ -163,9 +163,9 @@
     <div class="admin-actions__item">
       <div>
         <p class="admin-actions__title">Delete all claims</p>
-        <p class="muted small">Deletes every claim and complaint, so you can see the empty state.</p>
+        <p class="muted small">Deletes every claim and complaint in your copy, so you can see the empty state. Other visitors are not affected.</p>
       </div>
-      <form method="post" action="{{ url_for('admin_clear_all') }}" data-confirm="Delete ALL claims and complaints? This cannot be undone (but you can restore the demo data).">
+      <form method="post" action="{{ url_for('admin_clear_all') }}" data-confirm="Delete ALL claims and complaints in your copy? You can restore the demo data afterwards.">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button class="btn btn--danger" type="submit">{{ icon("trash") }} Delete all claims</button>
       </form>

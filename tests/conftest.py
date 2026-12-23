@@ -8,6 +8,7 @@ pytest finds this file automatically.
 
 import os
 import sys
+from contextlib import contextmanager
 from datetime import timedelta
 
 import pytest
@@ -50,6 +51,23 @@ def make_client(flask_app):
     with test_client.session_transaction() as session:
         session["csrf_token"] = TEST_CSRF_TOKEN
     return test_client
+
+
+@contextmanager
+def as_visitor(flask_app, test_client):
+    """Look at the database the way ONE visitor (test client) sees it.
+
+    Every visitor has a private copy of the demo, whose id is in their
+    session cookie. Inside this block, database functions read that copy.
+    """
+    from flask import g
+
+    with test_client.session_transaction() as session:
+        sandbox_id = session.get("sandbox_id")
+    with flask_app.app_context():
+        if sandbox_id:
+            g.sandbox_id = sandbox_id
+        yield sandbox_id
 
 
 @pytest.fixture

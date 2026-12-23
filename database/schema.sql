@@ -6,11 +6,32 @@
 --
 -- "IF NOT EXISTS" means running this file twice is harmless.
 --
--- This is version 2 of the structure. database.py upgrades a version 1
--- database (made by an older ClaimFlow) the first time it opens it.
+-- This is version 3 of the structure. database.py upgrades a database made
+-- by an older ClaimFlow the first time it opens it.
+--
+-- PRIVATE COPIES ("sandboxes"): ClaimFlow is a public demo, so every visitor
+-- gets their own copy of the data. Each claim and complaint belongs to one
+-- sandbox. The sandbox called 'demo' holds the clean fictional data that
+-- every visitor starts from; nobody's actions change it. A visitor's own copy
+-- is made the first time they change something, and is deleted after a few
+-- days without use.
 
 -- Turn on foreign key checks (SQLite has them off by default).
 PRAGMA foreign_keys = ON;
+
+-- ---------------------------------------------------------------------------
+-- Table 0: sandboxes - one row per private copy of the demo.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS sandboxes (
+    -- A long random id kept in the visitor's (signed) session cookie.
+    id            TEXT PRIMARY KEY,
+    created_at    TEXT NOT NULL,
+    last_seen_at  TEXT NOT NULL   -- idle copies are deleted (see database.py)
+);
+
+-- The clean starting copy that every visitor sees until they change something.
+INSERT OR IGNORE INTO sandboxes (id, created_at, last_seen_at)
+VALUES ('demo', '2026-01-01T00:00:00+00:00', '2026-01-01T00:00:00+00:00');
 
 -- ---------------------------------------------------------------------------
 -- Table 1: claims - one row per submitted claim.
@@ -19,9 +40,15 @@ CREATE TABLE IF NOT EXISTS claims (
     -- A number SQLite assigns automatically (1, 2, 3...). Used internally.
     id                      INTEGER PRIMARY KEY AUTOINCREMENT,
 
+    -- Which private copy this claim belongs to. Deleting the sandbox
+    -- deletes its claims too (ON DELETE CASCADE).
+    sandbox                 TEXT    NOT NULL DEFAULT 'demo'
+                                    REFERENCES sandboxes (id) ON DELETE CASCADE,
+
     -- The public reference shown to users, e.g. CF-2026-7KQ4MX.
-    -- UNIQUE means the database itself refuses two claims with the same one.
-    reference               TEXT    NOT NULL UNIQUE,
+    -- The UNIQUE rule at the end of this table means the database itself
+    -- refuses two claims with the same reference in the same copy.
+    reference               TEXT    NOT NULL,
 
     -- Customer information (fictional in this demo).
     full_name               TEXT    NOT NULL,
@@ -69,7 +96,9 @@ CREATE TABLE IF NOT EXISTS claims (
 
     -- Timestamps stored as ISO-8601 text in UTC, e.g. 2026-12-13T09:30:00+00:00
     submitted_at            TEXT    NOT NULL,
-    updated_at              TEXT    NOT NULL
+    updated_at              TEXT    NOT NULL,
+
+    UNIQUE (sandbox, reference)
 );
 
 -- ---------------------------------------------------------------------------
@@ -99,7 +128,8 @@ CREATE TABLE IF NOT EXISTS status_history (
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS complaints (
     id              INTEGER PRIMARY KEY AUTOINCREMENT,
-    reference       TEXT    NOT NULL UNIQUE,              -- e.g. CP-2026-7KQ4MX
+    sandbox         TEXT    NOT NULL DEFAULT 'demo' REFERENCES sandboxes (id) ON DELETE CASCADE,
+    reference       TEXT    NOT NULL,                     -- e.g. CP-2026-7KQ4MX
     -- The claim it's about, if any. Not a foreign key on purpose: the
     -- complaint must stay on record even if the demo claims are reset.
     claim_reference TEXT,
@@ -111,10 +141,12 @@ CREATE TABLE IF NOT EXISTS complaints (
     response        TEXT    CHECK (length(response) <= 1000),
     is_demo         INTEGER NOT NULL DEFAULT 0 CHECK (is_demo IN (0, 1)),
     created_at      TEXT    NOT NULL,
-    updated_at      TEXT    NOT NULL
+    updated_at      TEXT    NOT NULL,
+    UNIQUE (sandbox, reference)
 );
 
 -- An INDEX makes lookups by these columns fast (like an index in a book).
-CREATE INDEX IF NOT EXISTS idx_claims_status ON claims (status);
+CREATE INDEX IF NOT EXISTS idx_claims_status ON claims (sandbox, status);
 CREATE INDEX IF NOT EXISTS idx_history_claim ON status_history (claim_id);
-CREATE INDEX IF NOT EXISTS idx_complaints_status ON complaints (status);
+CREATE INDEX IF NOT EXISTS idx_complaints_status ON complaints (sandbox, status);
+CREATE INDEX IF NOT EXISTS idx_sandboxes_seen ON sandboxes (last_seen_at);

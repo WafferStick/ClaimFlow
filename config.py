@@ -14,6 +14,7 @@ Where do the values come from?
 
 import os
 import secrets
+from datetime import timedelta
 
 # The folder this file is in (the project root). We build other paths from it
 # so the app works no matter which folder you launch it from.
@@ -64,6 +65,10 @@ class Config:
     # `python app.py` on your own computer uses plain HTTP, and the cookie
     # (and with it the form's security token) would then never come back.
     SESSION_COOKIE_SECURE = os.environ.get("CLAIMFLOW_SECURE_COOKIES") == "1"
+
+    # How long a visitor's cookie (and with it their private copy of the
+    # demo) is kept. Matches database.SANDBOX_IDLE_DAYS.
+    PERMANENT_SESSION_LIFETIME = timedelta(days=7)
 
     # Insert the fictional demo claims the first time the database is created.
     SEED_DEMO_DATA = True

@@ -188,13 +188,13 @@ DEMO_COMPLAINTS = [
 ]
 
 
-def insert_demo_data(connection):
-    """Insert the demo claims and complaints. The caller commits."""
-    insert_demo_claims(connection)
-    insert_demo_complaints(connection)
+def insert_demo_data(connection, sandbox="demo"):
+    """Insert the demo claims and complaints into one copy ("sandbox"). The caller commits."""
+    insert_demo_claims(connection, sandbox)
+    insert_demo_complaints(connection, sandbox)
 
 
-def insert_demo_claims(connection):
+def insert_demo_claims(connection, sandbox="demo"):
     """Insert every demo claim (and its status history) using `connection`.
 
     The caller is responsible for calling connection.commit().
@@ -219,6 +219,7 @@ def insert_demo_claims(connection):
             "incident_time",
         )}
         claim_data.update({
+            "sandbox": sandbox,
             "incident_date": incident_day.strftime("%Y-%m-%d"),
             "status": status_path[0],
             "is_demo": 1,
@@ -242,7 +243,7 @@ def insert_demo_claims(connection):
         )
 
 
-def insert_demo_complaints(connection):
+def insert_demo_complaints(connection, sandbox="demo"):
     """Insert the demo complaints. The caller commits."""
     now = datetime.now(timezone.utc).replace(microsecond=0)
     for demo in DEMO_COMPLAINTS:
@@ -251,5 +252,6 @@ def insert_demo_complaints(connection):
             "reference", "claim_reference", "full_name", "email", "category",
             "details", "status", "response",
         )}
-        complaint_data.update({"is_demo": 1, "created_at": created_at, "updated_at": created_at})
+        complaint_data.update({"sandbox": sandbox, "is_demo": 1,
+                               "created_at": created_at, "updated_at": created_at})
         insert_complaint_row(connection, complaint_data)

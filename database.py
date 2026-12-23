@@ -14,9 +14,11 @@ SECURITY: every query uses PARAMETERS (the `?` placeholders).
 """
 
 import os
+import secrets
 import sqlite3
+from datetime import datetime, timedelta, timezone
 
-from flask import current_app, g
+from flask import current_app, g, has_request_context, session
 
 import config
 from claim_helpers import (
@@ -71,7 +73,8 @@ def close_db(error=None):
 # whether a database was made by an older ClaimFlow.
 #   version 0/1: the first ClaimFlow (4 statuses, "documentation available")
 #   version 2:   report, cover and responsibility questions, 7 statuses, complaints
-SCHEMA_VERSION = 2
+#   version 3:   a private copy ("sandbox") of the demo for every visitor
+SCHEMA_VERSION = 3
 
 
 def read_schema():
@@ -91,8 +94,7 @@ def initialise_database(database_path, seed_demo_data=True):
     upgrade a database made by an older version of ClaimFlow.
 
     Returns True if a brand-new database was created.
-    Demo data is only added for a NEW database, so if you delete all claims
-    and restart, ClaimFlow respects that and stays empty.
+    Demo data is only added for a NEW (or upgraded) database.
     """
     folder = os.path.dirname(database_path)
     if folder:
@@ -104,7 +106,7 @@ def initialise_database(database_path, seed_demo_data=True):
     try:
         version = connection.execute("PRAGMA user_version").fetchone()[0]
         if table_exists(connection, "claims") and version < SCHEMA_VERSION:
-            upgrade_to_version_2(connection)
+            upgrade_to_private_copies(connection, seed_demo_data)
         else:
             connection.executescript(read_schema())
             connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
@@ -120,7 +122,7 @@ def initialise_database(database_path, seed_demo_data=True):
                 # the claims already there and adds nothing.
                 connection.execute("BEGIN IMMEDIATE")
                 if connection.execute("SELECT COUNT(*) FROM claims").fetchone()[0] == 0:
-                    insert_demo_data(connection)
+                    insert_demo_data(connection, DEMO_SANDBOX)
         connection.commit()
     finally:
         connection.close()
@@ -128,55 +130,36 @@ def initialise_database(database_path, seed_demo_data=True):
     return is_new_database
 
 
-def upgrade_to_version_2(connection):
-    """Upgrade a version 1 database (from the first ClaimFlow) to version 2.
+def upgrade_to_private_copies(connection, seed_demo_data=True):
+    """Upgrade a database made by an older ClaimFlow (version 1 or 2).
 
-    SQLite can't change a column's CHECK rule in place, so the standard way is:
-    rename the old tables, create the new ones, copy the rows across, then
-    delete the old tables. It all happens in ONE transaction: if any step
-    fails, nothing changes and the old database is left exactly as it was.
+    Older versions kept ONE shared set of claims that every visitor could see
+    and change. Those rows were typed in by anonymous visitors of a public
+    demo, so they are not kept: copying them into the clean demo would show
+    them to everyone again. The tables are rebuilt with the new structure and
+    the fictional demo data is added back.
 
-    What happens to the data:
-      * claims people submitted are kept. Old statuses are renamed
-        (under_review -> documents_check, completed -> closed). The new
-        questions are left empty (NULL), and the pages show "Not recorded".
-      * the fictional demo claims are replaced by the new demo set.
-      * the "documentation available" answer is dropped: the new form asks
-        about the official report instead, which is what insurers need.
+    It all happens in ONE transaction: if any step fails, nothing changes.
     """
     from demo_data import insert_demo_data
 
-    old_claim_columns = (
-        "id, reference, full_name, email, phone, incident_date, incident_time, "
-        "incident_location, incident_type, description, vehicle_make, vehicle_model, "
-        "vehicle_registration, other_vehicle_involved, anyone_injured, is_demo, "
-        "submitted_at, updated_at"
-    )
-    new_status = (
-        "CASE status WHEN 'under_review' THEN 'documents_check' "
-        "WHEN 'completed' THEN 'closed' ELSE status END"
-    )
-    script = f"""
-        BEGIN;
-        ALTER TABLE status_history RENAME TO status_history_v1;
-        ALTER TABLE claims RENAME TO claims_v1;
-        DROP INDEX IF EXISTS idx_claims_status;
-        DROP INDEX IF EXISTS idx_history_claim;
-        {read_schema()}
-        INSERT INTO claims ({old_claim_columns}, status)
-            SELECT {old_claim_columns}, {new_status} FROM claims_v1 WHERE is_demo = 0;
-        INSERT INTO status_history (id, claim_id, status, changed_at, note)
-            SELECT id, claim_id, {new_status}, changed_at, note FROM status_history_v1
-            WHERE claim_id IN (SELECT id FROM claims);
-        DROP TABLE status_history_v1;
-        DROP TABLE claims_v1;
-        PRAGMA user_version = {SCHEMA_VERSION};
-    """
     connection.commit()
     connection.execute("PRAGMA foreign_keys = OFF")   # only takes effect outside a transaction
     try:
-        connection.executescript(script)
-        insert_demo_data(connection)
+        connection.executescript(f"""
+            BEGIN;
+            DROP TABLE IF EXISTS status_history;
+            DROP TABLE IF EXISTS complaints;
+            DROP TABLE IF EXISTS claims;
+            DROP TABLE IF EXISTS sandboxes;
+            DROP INDEX IF EXISTS idx_claims_status;
+            DROP INDEX IF EXISTS idx_history_claim;
+            DROP INDEX IF EXISTS idx_complaints_status;
+            {read_schema()}
+            PRAGMA user_version = {SCHEMA_VERSION};
+        """)
+        if seed_demo_data:
+            insert_demo_data(connection, DEMO_SANDBOX)
         connection.commit()
     except Exception:
         connection.rollback()
@@ -192,12 +175,119 @@ def init_app(app):
 
 
 # ---------------------------------------------------------------------------
+# Private copies ("sandboxes")
+# ---------------------------------------------------------------------------
+# ClaimFlow is a public demo. If everyone shared one set of claims, anything a
+# visitor typed (rude words included) would be shown to the next visitor.
+# So every visitor gets a PRIVATE COPY:
+#   * Until they change something, they see the clean 'demo' copy (read only).
+#   * The first time they change something (a claim, a status, a complaint,
+#     reset or clear), a copy of the demo data is made just for them, and its
+#     random id is kept in their signed session cookie.
+#   * Nobody else can see or change that copy, and the clean demo is never
+#     changed by anyone's actions.
+#   * Copies unused for SANDBOX_IDLE_DAYS are deleted, and there are limits
+#     on how many copies and how many claims can exist, so the demo can't be
+#     used to fill the server's disk.
+DEMO_SANDBOX = "demo"
+SANDBOX_IDLE_DAYS = 7
+MAX_SANDBOXES = 1000
+MAX_CLAIMS_PER_SANDBOX = 50
+MAX_COMPLAINTS_PER_SANDBOX = 50
+
+
+class SandboxFullError(Exception):
+    """Raised when a visitor's private copy already holds the maximum number of rows."""
+
+
+def _now():
+    return datetime.now(timezone.utc).replace(microsecond=0)
+
+
+def reading_sandbox():
+    """Which copy the current visitor sees: their own, or the clean demo."""
+    if "sandbox_id" in g:
+        return g.sandbox_id
+    sandbox_id = DEMO_SANDBOX
+    if has_request_context():
+        own = session.get("sandbox_id")
+        if own:
+            connection = get_db()
+            if connection.execute("SELECT 1 FROM sandboxes WHERE id = ?", (own,)).fetchone():
+                sandbox_id = own
+                # Remember that it's still in use (at most once an hour, to save writes).
+                now = _now()
+                connection.execute(
+                    "UPDATE sandboxes SET last_seen_at = ? WHERE id = ? AND last_seen_at < ?",
+                    (now.isoformat(), own, (now - timedelta(hours=1)).isoformat()),
+                )
+                connection.commit()
+            else:
+                session.pop("sandbox_id", None)   # it expired and was deleted
+    g.sandbox_id = sandbox_id
+    return sandbox_id
+
+
+def writing_sandbox():
+    """The visitor's own copy, made now (from the demo data) if they don't have one.
+
+    Outside a web request (tests, scripts) there is no visitor, so changes go
+    to the demo copy itself.
+    """
+    sandbox_id = reading_sandbox()
+    if sandbox_id != DEMO_SANDBOX or not has_request_context():
+        return sandbox_id
+
+    from demo_data import insert_demo_data
+
+    connection = get_db()
+    remove_old_sandboxes(connection)
+    sandbox_id = secrets.token_urlsafe(18)
+    now = _now().isoformat()
+    connection.execute(
+        "INSERT INTO sandboxes (id, created_at, last_seen_at) VALUES (?, ?, ?)",
+        (sandbox_id, now, now),
+    )
+    if current_app.config.get("SEED_DEMO_DATA", True):
+        insert_demo_data(connection, sandbox_id)
+    connection.commit()
+
+    session["sandbox_id"] = sandbox_id
+    session.permanent = True   # keep the cookie after the browser closes (see config.py)
+    g.sandbox_id = sandbox_id
+    return sandbox_id
+
+
+def remove_old_sandboxes(connection):
+    """Delete copies unused for SANDBOX_IDLE_DAYS, and the oldest ones if
+    there are too many. Their claims, history and complaints go too (CASCADE)."""
+    cutoff = (_now() - timedelta(days=SANDBOX_IDLE_DAYS)).isoformat()
+    connection.execute(
+        "DELETE FROM sandboxes WHERE id != ? AND last_seen_at < ?", (DEMO_SANDBOX, cutoff)
+    )
+    connection.execute(
+        """DELETE FROM sandboxes WHERE id IN (
+               SELECT id FROM sandboxes WHERE id != ?
+               ORDER BY last_seen_at DESC, id LIMIT -1 OFFSET ?)""",
+        (DEMO_SANDBOX, MAX_SANDBOXES - 1),   # leave room for the one being made
+    )
+
+
+def _count_rows(table, sandbox_id):
+    # `table` is always one of our own two names, never user text.
+    assert table in ("claims", "complaints")
+    return get_db().execute(
+        f"SELECT COUNT(*) FROM {table} WHERE sandbox = ?", (sandbox_id,)
+    ).fetchone()[0]
+
+
+# ---------------------------------------------------------------------------
 # Writing data
 # ---------------------------------------------------------------------------
 # The column names we insert, in order. Written once so INSERT statements
 # and the values list always match.
 CLAIM_COLUMNS = [
-    "reference", "full_name", "email", "phone",
+    "sandbox", "reference", "full_name", "email", "phone",
     "incident_date", "incident_time", "incident_location", "incident_type", "description",
     "vehicle_make", "vehicle_model", "vehicle_registration",
     "other_vehicle_involved", "anyone_injured",
@@ -247,6 +337,9 @@ def create_claim(clean_data, reference_generator=generate_claim_reference):
     `reference_generator` is a parameter so tests can pass in a fake generator
     that deliberately returns a duplicate, to prove step 3 works.
     """
+    sandbox_id = writing_sandbox()
+    if _count_rows("claims", sandbox_id) >= MAX_CLAIMS_PER_SANDBOX:
+        raise SandboxFullError("This demo copy already holds the most claims allowed.")
     connection = get_db()
     now = utc_now_iso()
 
@@ -254,6 +347,7 @@ def create_claim(clean_data, reference_generator=generate_claim_reference):
         reference = reference_generator()
         claim_data = dict(clean_data)  # copy so we don't change the caller's dict
         claim_data.update({
+            "sandbox": sandbox_id,
             "reference": reference,
             "status": "submitted",
             "is_demo": 0,
@@ -278,6 +372,7 @@ def update_claim_status(reference, new_status, note=None):
     if new_status not in STATUS_LABELS:
         raise ValueError(f"Unknown status: {new_status}")
 
+    writing_sandbox()   # changes go to the visitor's own copy
     connection = get_db()
     claim = get_claim_by_reference(reference)
     if claim is None:
@@ -297,24 +392,27 @@ def update_claim_status(reference, new_status, note=None):
 
 
 def delete_all_claims():
-    """Remove every claim and complaint.
+    """Remove every claim and complaint in the visitor's own copy.
 
     History rows go too, thanks to ON DELETE CASCADE.
     """
+    sandbox_id = writing_sandbox()
     connection = get_db()
-    connection.execute("DELETE FROM claims")
-    connection.execute("DELETE FROM complaints")
+    connection.execute("DELETE FROM claims WHERE sandbox = ?", (sandbox_id,))
+    connection.execute("DELETE FROM complaints WHERE sandbox = ?", (sandbox_id,))
     connection.commit()
 
 
 def reset_demo_data():
-    """Delete everything and re-insert the fictional demo claims and complaints."""
+    """Delete everything in the visitor's own copy and re-insert the fictional
+    demo claims and complaints."""
     from demo_data import insert_demo_data
 
+    sandbox_id = writing_sandbox()
     connection = get_db()
-    connection.execute("DELETE FROM claims")
-    connection.execute("DELETE FROM complaints")
-    insert_demo_data(connection)
+    connection.execute("DELETE FROM claims WHERE sandbox = ?", (sandbox_id,))
+    connection.execute("DELETE FROM complaints WHERE sandbox = ?", (sandbox_id,))
+    insert_demo_data(connection, sandbox_id)
     connection.commit()
 
 
@@ -324,7 +422,7 @@ def reset_demo_data():
 def get_claim_by_reference(reference):
     """Return one claim as a dictionary, or None if it does not exist."""
     row = get_db().execute(
-        "SELECT * FROM claims WHERE reference = ?", (reference,)
+        "SELECT * FROM claims WHERE sandbox = ? AND reference = ?", (reading_sandbox(), reference)
     ).fetchone()
     return dict(row) if row else None
 
@@ -346,8 +444,8 @@ def list_claims(status=None, reference_search=None, limit=None):
     `parameters`, never into the SQL text itself.
     """
     sql = "SELECT * FROM claims"
-    conditions = []
-    parameters = []
+    conditions = ["sandbox = ?"]
+    parameters = [reading_sandbox()]
 
     if status:
         conditions.append("status = ?")
@@ -359,8 +457,7 @@ def list_claims(status=None, reference_search=None, limit=None):
         conditions.append("reference LIKE ? ESCAPE '\\'")
         parameters.append(f"%{escape_like(reference_search)}%")
 
-    if conditions:
-        sql += " WHERE " + " AND ".join(conditions)
+    sql += " WHERE " + " AND ".join(conditions)
     sql += " ORDER BY submitted_at DESC, id DESC"
     if limit:
         sql += " LIMIT ?"
@@ -379,7 +476,8 @@ def get_status_counts():
     """
     counts = {status_key: 0 for status_key in STATUS_LABELS}
     rows = get_db().execute(
-        "SELECT status, COUNT(*) AS how_many FROM claims GROUP BY status"
+        "SELECT status, COUNT(*) AS how_many FROM claims WHERE sandbox = ? GROUP BY status",
+        (reading_sandbox(),),
     ).fetchall()
     for row in rows:
         counts[row["status"]] = row["how_many"]
@@ -392,7 +490,7 @@ def get_status_counts():
 # Complaints
 # ---------------------------------------------------------------------------
 COMPLAINT_COLUMNS = [
-    "reference", "claim_reference", "full_name", "email", "category", "details",
+    "sandbox", "reference", "claim_reference", "full_name", "email", "category", "details",
     "status", "response", "is_demo", "created_at", "updated_at",
 ]
 
@@ -409,11 +507,15 @@ def create_complaint(clean_data, reference_generator=generate_complaint_referenc
 
     Duplicate references are retried exactly like claims (see create_claim).
     """
+    sandbox_id = writing_sandbox()
+    if _count_rows("complaints", sandbox_id) >= MAX_COMPLAINTS_PER_SANDBOX:
+        raise SandboxFullError("This demo copy already holds the most complaints allowed.")
     connection = get_db()
     now = utc_now_iso()
     for _attempt in range(MAX_REFERENCE_ATTEMPTS):
         complaint_data = dict(clean_data)
         complaint_data.update({
+            "sandbox": sandbox_id,
             "reference": reference_generator(),
             "status": "received",
             "response": None,
@@ -434,7 +536,7 @@ def create_complaint(clean_data, reference_generator=generate_complaint_referenc
 
 def get_complaint_by_reference(reference):
     row = get_db().execute(
-        "SELECT * FROM complaints WHERE reference = ?", (reference,)
+        "SELECT * FROM complaints WHERE sandbox = ? AND reference = ?", (reading_sandbox(), reference)
     ).fetchone()
     return dict(row) if row else None
 
@@ -442,7 +544,9 @@ def get_complaint_by_reference(reference):
 def list_complaints():
     """Every complaint, open ones first, then newest first."""
     rows = get_db().execute(
-        "SELECT * FROM complaints ORDER BY status = 'resolved', created_at DESC, id DESC"
+        "SELECT * FROM complaints WHERE sandbox = ? "
+        "ORDER BY status = 'resolved', created_at DESC, id DESC",
+        (reading_sandbox(),),
     ).fetchall()
     return [dict(row) for row in rows]
 
@@ -455,7 +559,9 @@ def get_complaint_counts():
     """
     counts = {"total": 0, "received": 0, "resolved": 0, "by_category": {}}
     for row in get_db().execute(
-        "SELECT category, status, COUNT(*) AS how_many FROM complaints GROUP BY category, status"
+        "SELECT category, status, COUNT(*) AS how_many FROM complaints "
+        "WHERE sandbox = ? GROUP BY category, status",
+        (reading_sandbox(),),
     ).fetchall():
         counts["total"] += row["how_many"]
         counts[row["status"]] += row["how_many"]
@@ -467,10 +573,12 @@ def get_complaint_counts():
 
 def resolve_complaint(reference, response):
     """Record the answer to a complaint. Returns True if it was found."""
+    sandbox_id = writing_sandbox()   # changes go to the visitor's own copy
     connection = get_db()
     cursor = connection.execute(
-        "UPDATE complaints SET status = 'resolved', response = ?, updated_at = ? WHERE reference = ?",
-        (response, utc_now_iso(), reference),
+        "UPDATE complaints SET status = 'resolved', response = ?, updated_at = ? "
+        "WHERE sandbox = ? AND reference = ?",
+        (response, utc_now_iso(), sandbox_id, reference),
     )
     connection.commit()
     return cursor.rowcount == 1

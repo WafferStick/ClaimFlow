@@ -185,6 +185,10 @@ def register_routes(app):
 
         try:
             reference = database.create_claim(clean_data)
+        except database.SandboxFullError:
+            flash(f"Your demo copy already has {database.MAX_CLAIMS_PER_SANDBOX} claims, the most allowed. "
+                  "Use “Reset demo data” on the Demo admin page to start again.", "error")
+            return render_claim_form(form_values=request.form, errors={}), 409
         except Exception:
             logger.exception("Failed to save a claim")
             flash("Sorry, something went wrong while saving your claim. Please try again.", "error")
@@ -292,7 +296,7 @@ def register_routes(app):
     @app.route("/admin/reset-demo", methods=["POST"])
     def admin_reset_demo():
         database.reset_demo_data()
-        flash("The fictional demo dataset has been restored. All other claims were removed.",
+        flash("Your copy of the fictional demo data has been restored. All other claims in it were removed.",
               "success")
         # The form may say which page to go back to. We only accept names from
         # this fixed list, never a full URL, so the form can't be abused to
@@ -339,6 +343,10 @@ def register_routes(app):
 
         try:
             reference = database.create_complaint(clean_data)
+        except database.SandboxFullError:
+            flash(f"Your demo copy already has {database.MAX_COMPLAINTS_PER_SANDBOX} complaints, the most allowed. "
+                  "Use “Reset demo data” on the Demo admin page to start again.", "error")
+            return render_complaint_form(form_values=request.form, errors={}), 409
         except Exception:
             logger.exception("Failed to save a complaint")
             flash("Sorry, something went wrong while saving your complaint. Please try again.", "error")

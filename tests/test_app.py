@@ -16,7 +16,7 @@ import pytest
 
 import database
 from app import create_app
-from conftest import TEST_CSRF_TOKEN, make_client
+from conftest import TEST_CSRF_TOKEN, as_visitor, make_client
 from demo_data import DEMO_CLAIMS
 
 
@@ -25,14 +25,15 @@ def submit(client, form):
     return client.post("/claims/new", data=form)
 
 
-def count_claims(app):
-    with app.app_context():
+def count_claims(app, client):
+    """How many claims this visitor (client) sees in their copy."""
+    with as_visitor(app, client):
         return database.get_status_counts()["total"]
 
 
 # ----- 1. Successful claim submission -----------------------------------------
 def test_successful_submission_saves_and_confirms(client, app, valid_form):
-    before = count_claims(app)
+    before = count_claims(app, client)
     response = submit(client, valid_form)
 
     # 302 = redirect to the confirmation page (Post/Redirect/Get).
@@ -40,8 +41,8 @@ def test_successful_submission_saves_and_confirms(client, app, valid_form):
     assert "/submitted" in response.headers["Location"]
     reference = response.headers["Location"].split("/")[2]
 
-    assert count_claims(app) == before + 1
-    with app.app_context():
+    assert count_claims(app, client) == before + 1
+    with as_visitor(app, client):
         saved = database.get_claim_by_reference(reference)
     assert saved["full_name"] == "Jamie Example"
     assert saved["status"] == "submitted"
@@ -58,7 +59,7 @@ def test_successful_submission_saves_and_confirms(client, app, valid_form):
 
 # ----- 2. Empty form submission ---------------------------------------------
 def test_empty_submission_is_rejected(client, app):
-    before = count_claims(app)
+    before = count_claims(app, client)
     response = client.post("/claims/new", data={"csrf_token": TEST_CSRF_TOKEN})
     page = response.get_data(as_text=True)
 
@@ -66,7 +67,7 @@ def test_empty_submission_is_rejected(client, app):
     assert "16 fields need attention" in page
     assert "Please enter your full name." in page
     assert "Please choose the type of incident." in page
-    assert count_claims(app) == before       # nothing saved
+    assert count_claims(app, client) == before       # nothing saved
 
 
 def test_invalid_submission_keeps_the_users_answers(client, valid_form):
@@ -78,12 +79,12 @@ def test_invalid_submission_keeps_the_users_answers(client, valid_form):
 
 # ----- 3. Invalid email -------------------------------------------------------
 def test_invalid_email_is_rejected(client, app, valid_form):
-    before = count_claims(app)
+    before = count_claims(app, client)
     valid_form["email"] = "jamie-at-example.com"
     response = submit(client, valid_form)
     assert response.status_code == 422
     assert "Please enter a valid email address" in response.get_data(as_text=True)
-    assert count_claims(app) == before
+    assert count_claims(app, client) == before
 
 
 # ----- 4. Invalid incident date --------------------------------------------
@@ -225,7 +226,7 @@ def test_admin_can_change_status(client, app):
                            data={"csrf_token": TEST_CSRF_TOKEN, "status": "documents_check"})
     assert response.status_code == 303
 
-    with app.app_context():
+    with as_visitor(app, client):
         claim = database.get_claim_by_reference(reference)
         history = database.get_status_history(claim["id"])
     assert claim["status"] == "documents_check"
@@ -272,14 +273,21 @@ def test_dashboard_statistics_update(client, valid_form):
 # ----- 12. Records survive an application restart ---------------------------
 def test_records_persist_after_restart(database_path, valid_form):
     first_app = create_app({"TESTING": True, "DATABASE_PATH": database_path})
-    response = submit(make_client(first_app), valid_form)
+    first_client = make_client(first_app)
+    response = submit(first_client, valid_form)
     reference = response.headers["Location"].split("/")[2]
-    total_before_restart = count_claims(first_app)
+    total_before_restart = count_claims(first_app, first_client)
+    with first_client.session_transaction() as session:
+        sandbox_id = session["sandbox_id"]
 
     # "Restart": build a completely new app pointing at the same database file.
+    # The same visitor comes back with the same cookie.
     restarted_app = create_app({"TESTING": True, "DATABASE_PATH": database_path})
-    assert count_claims(restarted_app) == total_before_restart   # no re-seeding, nothing lost
-    page = make_client(restarted_app).get(f"/claims/{reference}").get_data(as_text=True)
+    returning_client = make_client(restarted_app)
+    with returning_client.session_transaction() as session:
+        session["sandbox_id"] = sandbox_id
+    assert count_claims(restarted_app, returning_client) == total_before_restart   # nothing lost
+    page = returning_client.get(f"/claims/{reference}").get_data(as_text=True)
     assert "Toyota" in page
 
 
@@ -293,10 +301,10 @@ def test_empty_database_shows_empty_state(empty_client):
 def test_clear_and_reset_demo_data(client, app, valid_form):
     submit(client, valid_form)
     client.post("/admin/clear", data={"csrf_token": TEST_CSRF_TOKEN})
-    assert count_claims(app) == 0
+    assert count_claims(app, client) == 0
 
     client.post("/admin/reset-demo", data={"csrf_token": TEST_CSRF_TOKEN})
-    assert count_claims(app) == len(DEMO_CLAIMS)
+    assert count_claims(app, client) == len(DEMO_CLAIMS)
 
 
 def test_search_and_filter(client):
@@ -341,7 +349,7 @@ def test_user_text_is_escaped_not_executed(client, app, valid_form):
 def test_sql_injection_in_search_is_harmless(client, app):
     client.get("/claims?q=' OR '1'='1")
     client.get("/claims?q='; DROP TABLE claims; --")
-    assert count_claims(app) == len(DEMO_CLAIMS)   # table still there, nothing changed
+    assert count_claims(app, client) == len(DEMO_CLAIMS)   # table still there, nothing changed
 
 
 def test_security_headers_present(client):

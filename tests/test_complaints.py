@@ -6,7 +6,7 @@ reference, is answered with reasons, and is counted by cause.
 """
 
 import database
-from conftest import TEST_CSRF_TOKEN
+from conftest import TEST_CSRF_TOKEN, as_visitor
 
 
 def complaint_form(**changes):
@@ -34,7 +34,7 @@ def test_valid_complaint_is_saved_and_shown(client, app):
     assert "Your demo complaint was received." in page
     assert "Not answered yet" in page
     assert "S*** D***" in page          # the name is masked on the status page
-    with app.app_context():
+    with as_visitor(app, client):
         counts = database.get_complaint_counts()
     assert counts["total"] == 3 and counts["received"] == 2
 

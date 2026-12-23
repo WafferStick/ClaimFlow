@@ -1,10 +1,11 @@
 """
-test_migration.py - Upgrading a database made by the first version of ClaimFlow.
+test_migration.py - Upgrading a database made by an older ClaimFlow.
 
-The live site already has a database with the old columns and statuses. When
-the new code starts, it must upgrade that file in place: keep every claim a
-person submitted, map the old statuses to the new ones, and refresh the demo
-data. tests/fixtures/schema_v1.sql is a copy of the old schema.
+Older versions kept ONE shared set of claims that every visitor of the public
+demo could see. Version 3 gives every visitor a private copy instead, so the
+old shared rows (typed by anonymous visitors) are not carried over: the
+tables are rebuilt and the clean fictional demo data is added back.
+tests/fixtures/schema_v1.sql is a copy of the first schema.
 """
 
 import os
@@ -44,45 +45,70 @@ def make_old_database(path):
     connection.close()
 
 
-def test_old_database_is_upgraded_in_place(tmp_path):
-    path = str(tmp_path / "old.db")
-    make_old_database(path)
+def make_version_2_database(path):
+    """A database made by ClaimFlow version 2 (one shared set of claims)."""
+    connection = sqlite3.connect(path)
+    connection.executescript("""
+        CREATE TABLE claims (id INTEGER PRIMARY KEY AUTOINCREMENT, reference TEXT NOT NULL UNIQUE,
+            full_name TEXT NOT NULL, status TEXT NOT NULL, is_demo INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE status_history (id INTEGER PRIMARY KEY AUTOINCREMENT,
+            claim_id INTEGER NOT NULL REFERENCES claims (id) ON DELETE CASCADE,
+            status TEXT NOT NULL, changed_at TEXT NOT NULL, note TEXT);
+        CREATE TABLE complaints (id INTEGER PRIMARY KEY AUTOINCREMENT, reference TEXT NOT NULL UNIQUE,
+            full_name TEXT NOT NULL, details TEXT NOT NULL);
+        INSERT INTO claims (reference, full_name, status) VALUES ('CF-2026-RUDE01', 'Something rude', 'submitted');
+        INSERT INTO complaints (reference, full_name, details) VALUES ('CP-2026-RUDE01', 'x', 'something rude');
+        PRAGMA user_version = 2;
+    """)
+    connection.commit()
+    connection.close()
 
+
+def check_upgraded(path):
     app = create_app({"TESTING": True, "DATABASE_PATH": path})
-
     with app.app_context():
-        first = database.get_claim_by_reference("CF-2026-USER01")
-        second = database.get_claim_by_reference("CF-2026-USER02")
-        # People's claims are kept, with the old statuses mapped to the new ones.
-        assert first["status"] == "documents_check"
-        assert second["status"] == "closed"
-        assert first["full_name"] == "Jamie Example"
-        # Questions that didn't exist yet are empty, not guessed.
-        assert first["police_reported"] is None and first["cover_type"] is None
-        # History is kept and mapped too.
-        statuses = [event["status"] for event in database.get_status_history(first["id"])]
-        assert statuses == ["submitted", "documents_check"]
-        # Old demo rows are replaced by the new demo data.
+        # Rows typed by visitors into the old shared demo are gone ...
+        assert database.get_claim_by_reference("CF-2026-USER01") is None
+        assert database.get_claim_by_reference("CF-2026-RUDE01") is None
         assert database.get_claim_by_reference("CF-DEMO-OLD001") is None
+        # ... and the clean demo data is back.
         assert database.get_claim_by_reference("CF-DEMO-B2002") is not None
+        assert database.get_status_counts()["total"] == 5
         assert database.get_complaint_counts()["total"] == 2
 
     connection = sqlite3.connect(path)
     assert connection.execute("PRAGMA user_version").fetchone()[0] == database.SCHEMA_VERSION
     assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
     connection.close()
+    return app
 
-    # Old claims still open without errors (no route/checklist crash on empty answers).
-    client = app.test_client()
-    assert client.get("/claims/CF-2026-USER01").status_code == 200
-    assert client.get("/track?reference=CF-2026-USER02").status_code == 200
+
+def test_version_1_database_is_upgraded(tmp_path):
+    path = str(tmp_path / "old.db")
+    make_old_database(path)
+    app = check_upgraded(path)
+    assert app.test_client().get("/claims/CF-DEMO-B2002").status_code == 200
+
+
+def test_version_2_database_is_upgraded(tmp_path):
+    path = str(tmp_path / "v2.db")
+    make_version_2_database(path)
+    check_upgraded(path)
 
 
 def test_upgrade_runs_only_once(tmp_path):
     path = str(tmp_path / "old.db")
     make_old_database(path)
-    create_app({"TESTING": True, "DATABASE_PATH": path})
-    app = create_app({"TESTING": True, "DATABASE_PATH": path})   # a second start, e.g. a reload
-    with app.app_context():
-        assert database.get_claim_by_reference("CF-2026-USER01")["status"] == "documents_check"
-        assert database.get_status_counts()["total"] == 2 + 5
+    first = create_app({"TESTING": True, "DATABASE_PATH": path})
+    client = first.test_client()
+    with client.session_transaction() as session:
+        session["csrf_token"] = "t"
+    client.post("/admin/clear", data={"csrf_token": "t"})   # a visitor makes their own copy
+    with client.session_transaction() as session:
+        sandbox_id = session["sandbox_id"]
+
+    create_app({"TESTING": True, "DATABASE_PATH": path})     # a second start, e.g. a reload
+    connection = sqlite3.connect(path)
+    # The visitor's copy is still there: the upgrade didn't run again and wipe it.
+    assert connection.execute("SELECT 1 FROM sandboxes WHERE id = ?", (sandbox_id,)).fetchone()
+    connection.close()
