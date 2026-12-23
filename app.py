@@ -332,10 +332,7 @@ def register_routes(app):
             prefill = {"claim_reference": normalise_reference(request.args.get("claim", ""))[:20]}
             return render_complaint_form(form_values=prefill, errors={})
 
-        def claim_exists(claim_reference):
-            return database.get_claim_by_reference(claim_reference) is not None
-
-        clean_data, errors = validate_complaint_form(request.form, claim_exists)
+        clean_data, errors = validate_complaint_form(request.form, database.get_claim_by_reference)
         if errors:
             flash("Please correct the highlighted fields and submit again.", "error")
             return render_complaint_form(form_values=request.form, errors=errors), 422

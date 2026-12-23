@@ -19,7 +19,7 @@ from datetime import datetime, timedelta
 
 from claim_helpers import (
     COMPLAINT_CATEGORIES, COVER_TYPES, INCIDENT_TYPES, REASON_REQUIRED_STATUSES,
-    RESPONSIBILITY_OPTIONS, local_today, normalise_reference,
+    RESPONSIBILITY_OPTIONS, STATUS_LABELS, local_today, normalise_reference,
 )
 
 # ---------------------------------------------------------------------------
@@ -369,12 +369,26 @@ def validate_complaint_reference(raw_reference):
     return reference, None
 
 
-def validate_complaint_form(form, claim_exists):
+# Complaint types that only make sense about a specific claim, and the claim
+# statuses each one fits. A claim that is already closed or declined can't be
+# "taking too long", and you can't disagree with a decision that hasn't been made.
+FINISHED_CLAIM_STATUSES = ("closed", "declined")
+DECIDED_CLAIM_STATUSES = ("repair_approved", "closed", "declined")
+COMPLAINT_NEEDS_CLAIM = ("delay", "decision")
+COMPLAINT_DETAILS_MIN_WORDS = 3
+
+
+def count_words_with_letters(text):
+    """Count the words that contain at least one letter (works for Arabic too)."""
+    return sum(1 for word in text.split() if any(ch.isalpha() for ch in word))
+
+
+def validate_complaint_form(form, get_claim):
     """Validate the complaint form.
 
-    `claim_exists` is a function that returns True if a claim reference is in
-    the database. It's passed in (instead of importing database.py here) so
-    this file stays free of database code and easy to test.
+    `get_claim` is a function that returns a claim (a dictionary) for a
+    reference, or None. It's passed in (instead of importing database.py here)
+    so this file stays free of database code and easy to test.
     Returns (clean_data, errors).
     """
     errors = {}
@@ -397,13 +411,35 @@ def validate_complaint_form(form, claim_exists):
     elif len(details) > COMPLAINT_DETAILS_MAX_LENGTH:
         checks["details"] = (f"Please keep it to {COMPLAINT_DETAILS_MAX_LENGTH} characters or fewer "
                              f"(currently {len(details)}).")
+    elif count_words_with_letters(details) < COMPLAINT_DETAILS_MIN_WORDS:
+        checks["details"] = "Please describe what went wrong in a few words, so the insurer can look into it."
 
     # The claim reference is optional: a complaint can be about the service in general.
+    claim = None
     if claim_reference:
         if not REFERENCE_PATTERN.match(claim_reference):
             checks["claim_reference"] = "A claim reference looks like CF-2026-ABC123. Leave it empty if you don't have one."
-        elif not claim_exists(claim_reference):
-            checks["claim_reference"] = "We couldn't find a claim with that reference. Check it, or leave it empty."
+        else:
+            claim = get_claim(claim_reference)
+            if claim is None:
+                checks["claim_reference"] = "We couldn't find a claim with that reference. Check it, or leave it empty."
+    elif category in COMPLAINT_NEEDS_CLAIM:
+        checks["claim_reference"] = "Please enter the claim reference this complaint is about."
+
+    if claim is not None:
+        # Only the person who reported the claim can complain about it.
+        # (The message doesn't reveal the email on the claim.)
+        if not checks["email"] and email != (claim.get("email") or "").lower():
+            checks["email"] = ("This email doesn't match the claim. Please use the email "
+                               "you gave when you reported it.")
+        status = claim.get("status")
+        status_label = STATUS_LABELS.get(status, status)
+        if category == "delay" and status in FINISHED_CLAIM_STATUSES:
+            checks["category"] = (f"This claim is already finished (\u201c{status_label}\u201d), so it isn't delayed. "
+                                  "If you disagree with the outcome, choose \u201cI disagree with a decision\u201d.")
+        elif category == "decision" and status not in DECIDED_CLAIM_STATUSES:
+            checks["category"] = (f"No decision has been made on this claim yet (\u201c{status_label}\u201d). "
+                                  "If it feels slow, choose \u201cThe claim is taking too long\u201d.")
 
     for field_name, message in checks.items():
         if message:

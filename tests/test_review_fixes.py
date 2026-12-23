@@ -109,7 +109,7 @@ def test_normal_partial_search_still_works(client):
 def test_complaint_database_error_shows_a_friendly_message(client):
     form = {
         "csrf_token": TEST_CSRF_TOKEN, "full_name": "Jamie Example",
-        "email": "jamie@example.com", "claim_reference": "", "category": "delay",
+        "email": "jamie@example.com", "claim_reference": "", "category": "communication",
         "details": "I sent the photos a week ago and have heard nothing since.",
     }
     with mock.patch.object(database, "create_complaint", side_effect=sqlite3.OperationalError("locked")):

@@ -12,8 +12,8 @@ from conftest import TEST_CSRF_TOKEN
 def complaint_form(**changes):
     form = {
         "csrf_token": TEST_CSRF_TOKEN,
-        "full_name": "Jamie Example",
-        "email": "jamie@example.com",
+        "full_name": "Sam Demo-Patel",
+        "email": "Sam.Demo@example.com",   # same email as the claim (case doesn't matter)
         "claim_reference": "CF-DEMO-B2002",
         "category": "delay",
         "details": "I sent the photos a week ago and have heard nothing since.",
@@ -33,14 +33,14 @@ def test_valid_complaint_is_saved_and_shown(client, app):
     assert response.status_code == 200
     assert "Your demo complaint was received." in page
     assert "Not answered yet" in page
-    assert "J*** E***" in page          # the name is masked on the status page
+    assert "S*** D***" in page          # the name is masked on the status page
     with app.app_context():
         counts = database.get_complaint_counts()
     assert counts["total"] == 3 and counts["received"] == 2
 
 
 def test_complaint_without_claim_reference_is_allowed(client):
-    response = client.post("/complaints/new", data=complaint_form(claim_reference=""),
+    response = client.post("/complaints/new", data=complaint_form(claim_reference="", category="communication"),
                            follow_redirects=True)
     assert "Not linked to a claim" in response.get_data(as_text=True)
 
@@ -102,3 +102,47 @@ def test_reset_restores_demo_complaints(client, app):
     client.post("/admin/reset-demo", data={"csrf_token": TEST_CSRF_TOKEN})
     with app.app_context():
         assert database.get_complaint_counts()["total"] == 2
+
+
+# ----- A complaint must fit the claim it is about -----------------------------
+def rejected_fields(client, **changes):
+    response = client.post("/complaints/new", data=complaint_form(**changes))
+    assert response.status_code == 422
+    return response.get_data(as_text=True)
+
+
+def test_complaint_email_must_match_the_claim(client):
+    page = rejected_fields(client, email="someone.else@example.com")
+    assert "doesn" in page and "match the claim" in page
+    assert "sam.demo@example.com" not in page      # the claim's email is never shown
+
+
+def test_delay_complaint_about_a_finished_claim_is_rejected(client):
+    # CF-DEMO-A1001 is closed and CF-DEMO-D4004 is declined.
+    page = rejected_fields(client, claim_reference="CF-DEMO-A1001", email="alex.demo@example.com")
+    assert "already finished" in page
+    page = rejected_fields(client, claim_reference="CF-DEMO-D4004", email="taylor.demo@example.com")
+    assert "already finished" in page
+
+
+def test_decision_complaint_needs_a_decision(client):
+    # CF-DEMO-E5005 has only just been submitted.
+    page = rejected_fields(client, claim_reference="CF-DEMO-E5005", email="casey.demo@example.com",
+                           category="decision")
+    assert "No decision has been made" in page
+
+
+def test_decision_complaint_about_a_declined_claim_is_fine(client):
+    response = client.post("/complaints/new", data=complaint_form(
+        claim_reference="CF-DEMO-D4004", email="taylor.demo@example.com", category="decision"))
+    assert response.status_code == 302
+
+
+def test_delay_and_decision_complaints_need_a_claim_reference(client):
+    page = rejected_fields(client, claim_reference="")
+    assert "Please enter the claim reference" in page
+
+
+def test_complaint_details_must_be_words(client):
+    page = rejected_fields(client, details="121awdq12222222222222222222")
+    assert "describe what went wrong in a few words" in page

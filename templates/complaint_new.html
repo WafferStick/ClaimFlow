@@ -59,7 +59,8 @@
         <label class="field__label" for="claim_reference">Claim reference <span class="optional">(if it's about a claim)</span></label>
         <input type="text" id="claim_reference" name="claim_reference" maxlength="20" class="mono-input"
                placeholder="CF-2026-ABC123" value="{{ form_values.get('claim_reference', '') }}"
-               aria-describedby="error-claim_reference">
+               aria-describedby="hint-claim_reference error-claim_reference">
+        <p class="field__hint" id="hint-claim_reference">Needed for a delay or a decision. Use the same email you gave on the claim.</p>
         {{ field_error("claim_reference") }}
       </div>
       <div class="field {{ invalid('category') }}">
